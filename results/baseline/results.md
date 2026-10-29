@@ -1,3 +1,19 @@
+## Summary (project-plan layout)
+
+| Model Architecture | Missing Data Strategy | Masking Level | Exact Marginal Log-Likelihood log P(X_O) | MAE (x 10^-4) | MREC AUC |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| Static PC | Exact marginalisation (missing leaves = 1) | 0% (Clean) | -0.97 (exact) | 1.1868 | 0.8944 |
+| Static PC | Exact marginalisation (missing leaves = 1) | 10% Random | -1.64 (exact) | 1.1853 | 0.8945 |
+| Static PC | Exact marginalisation (missing leaves = 1) | 30% Random | -2.85 (exact) | 1.1809 | 0.8949 |
+| Static PC | Exact marginalisation (missing leaves = 1) | 30% Burst | -2.71 (exact) | 1.1806 | 0.8949 |
+| GRU-GBN | Mean imputation (history) | 30% Random | -27.62 (imputed history) | 1.5537 | 0.8587 |
+| GRU-GBN | Forward-fill (history) | 30% Random | -4.04 (imputed history) | 1.4690 | 0.8666 |
+| Gaussian Naive Bayes | Mean imputation | 30% Random | -48.77 (imputed input) | 1.3517 | 0.8800 |
+| Standard GRU | Forward-fill | 30% Burst | N/A (discriminative) | 1.2136 | 0.8922 |
+| Unconditional (training) predictor | None needed (uses no features) | Any (identical in every regime) | N/A | 1.1681 | 0.8960 |
+
+The unconditional reference and every other strategy are in the full table below.
+
 ## Baseline comparison
 
 | Model | Missing-data strategy | Masking | Missing rate | log P(X_O) (nats/sample) | Target NLL, 0.1 bp bins (nats/horizon) | MAE (x 10^-4) | MREC AUC | RMSE of E[y] (x 10^-4) |
