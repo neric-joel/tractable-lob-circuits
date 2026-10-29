@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import numpy as np
 import torch
-from scipy.special import ndtr
+from scipy.special import log_ndtr
 
 
 def mae(y_true: np.ndarray, y_pred: np.ndarray) -> np.ndarray:
@@ -41,21 +41,32 @@ def gaussian_nll(y: np.ndarray, mean: np.ndarray, var: np.ndarray) -> np.ndarray
     return np.mean(0.5 * (np.log(2 * np.pi * var) + (y - mean) ** 2 / var), axis=0)
 
 
-def _log_prob_mass(p):
-    return np.log(np.clip(p, 1e-300, None))
+# Interval probabilities are computed in log space so that targets far in a model's tails
+# get a finite (very negative) log-probability instead of underflowing to log(0).
+
+def _log_ndtr_diff(lo, hi, log_ndtr, expm1, log, where):
+    """log(Phi(hi) - Phi(lo)) for hi > lo, mirrored into the lower tail for accuracy."""
+    upper = lo > 0
+    a, b = where(upper, -hi, lo), where(upper, -lo, hi)
+    la, lb = log_ndtr(a), log_ndtr(b)
+    return lb + log(-expm1(la - lb))
 
 
 def gaussian_interval_logprob(y, mean, sd, delta):
     """log P(|Y - y| <= delta) for Y ~ N(mean, sd^2)."""
-    return _log_prob_mass(ndtr((y + delta - mean) / sd) - ndtr((y - delta - mean) / sd))
+    lo, hi = (np.asarray(y - delta - mean, float) / sd, np.asarray(y + delta - mean, float) / sd)
+    return _log_ndtr_diff(lo, hi, log_ndtr, np.expm1, np.log, np.where)
 
 
 def laplace_interval_logprob(y, loc, scale, delta):
     """log P(|Y - y| <= delta) for Y ~ Laplace(loc, scale)."""
-    def cdf(t):
-        z = (t - loc) / scale
-        return np.where(z < 0, 0.5 * np.exp(np.minimum(z, 0)), 1 - 0.5 * np.exp(-np.maximum(z, 0)))
-    return _log_prob_mass(cdf(y + delta) - cdf(y - delta))
+    lo = np.asarray(y - delta - loc, float) / scale
+    hi = np.asarray(y + delta - loc, float) / scale
+    width = np.log(-np.expm1(lo - hi))  # log(1 - exp(-(hi - lo)))
+    below = np.log(0.5) + hi + width     # interval entirely left of the location
+    above = np.log(0.5) - lo + width     # interval entirely right of the location
+    inside = np.log(np.clip(1 - 0.5 * np.exp(-np.abs(hi)) - 0.5 * np.exp(-np.abs(lo)), 1e-300, None))
+    return np.where(hi <= 0, below, np.where(lo >= 0, above, inside))
 
 
 def empirical_interval_logprob(train: np.ndarray, y: np.ndarray, delta: float) -> np.ndarray:
@@ -68,10 +79,11 @@ def empirical_interval_logprob(train: np.ndarray, y: np.ndarray, delta: float) -
 def mixture_interval_logprob(w: torch.Tensor, mu: torch.Tensor, sd: torch.Tensor,
                              y: torch.Tensor, delta: float) -> torch.Tensor:
     """Row-wise log P(|Y - y| <= delta) for Gaussian mixtures (w, mu, sd of shape (B, M))."""
-    y = y.unsqueeze(-1)
-    p = (w * (torch.special.ndtr((y + delta - mu) / sd)
-              - torch.special.ndtr((y - delta - mu) / sd))).sum(-1)
-    return torch.log(p.clamp_min(1e-300))
+    w, mu, sd = w.double(), mu.double(), sd.double()
+    y = y.double().unsqueeze(-1)
+    log_comp = _log_ndtr_diff((y - delta - mu) / sd, (y + delta - mu) / sd,
+                              torch.special.log_ndtr, torch.expm1, torch.log, torch.where)
+    return torch.logsumexp(torch.log(w.clamp_min(0.0)) + log_comp, dim=-1)
 
 
 def mixture_quantile(w: torch.Tensor, mu: torch.Tensor, sd: torch.Tensor, q: float = 0.5,

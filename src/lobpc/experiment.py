@@ -39,7 +39,7 @@ DEFAULTS: dict = {
     "regimes": ["clean", "random-10", "random-20", "random-30", "burst-10", "burst-20", "burst-30"],
     "burst": {"mean_length": 10, "group": "level"},
     "strategies": ["mean", "ffill"],
-    "pc": {"window": 1, "region_graph": "chow-liu-tree", "num_units": 32,
+    "pc": {"window": 1, "region_graph": "chow-liu-tree", "num_units": 64,
            "sum_product_layer": "cp", "std_min": 0.05, "std_max": 2.0, "y_std_min": 0.01, "epochs": 40,
            "batch_size": 1024, "lr": 0.01, "cond_weight": 1.0, "patience": 4,
            "max_train": None},

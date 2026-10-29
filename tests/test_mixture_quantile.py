@@ -20,6 +20,23 @@ def test_interval_logprobs_match_scipy():
     assert np.allclose(laplace_interval_logprob(y, mu, sd, d), ref_l, atol=1e-6)
 
 
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+def test_interval_logprobs_are_finite_far_in_the_tails(dtype):
+    # log P(|Y - 40| <= d), Y ~ N(0, 1): approximately log(2 d phi(40))
+    d = 0.004
+    approx = np.log(2 * d) - 0.5 * np.log(2 * np.pi) - 800.0
+    assert gaussian_interval_logprob(40.0, 0.0, 1.0, d) == pytest.approx(approx, rel=1e-4)
+    assert gaussian_interval_logprob(-40.0, 0.0, 1.0, d) == pytest.approx(approx, rel=1e-4)
+    w = torch.tensor([[0.7, 0.3]], dtype=dtype)
+    mu = torch.tensor([[0.0, 1.0]], dtype=dtype)
+    sd = torch.tensor([[0.01, 1.0]], dtype=dtype)
+    got = mixture_interval_logprob(w, mu, sd, torch.tensor([41.0], dtype=dtype), d).item()
+    assert got == pytest.approx(np.log(0.3) + approx, rel=1e-3)
+    assert np.isfinite(laplace_interval_logprob(500.0, 0.0, 1.0, d))
+    assert laplace_interval_logprob(500.0, 0.0, 1.0, d) == pytest.approx(
+        np.log(0.5) - (500 - d) + np.log(-np.expm1(-2 * d)), rel=1e-9)
+
+
 def test_empirical_interval_logprob():
     train = np.array([0.0, 0.0, 0.0, 1.0])
     lp = empirical_interval_logprob(train, np.array([0.0, 1.0, 5.0]), 0.1)

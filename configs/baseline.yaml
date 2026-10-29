@@ -28,7 +28,7 @@ strategies: [mean, ffill]
 pc:
   window: 1            # snapshots per sample (flattened); 1 = current book only
   region_graph: chow-liu-tree   # learned from training data (Gaussian mutual information)
-  num_units: 32
+  num_units: 64
   sum_product_layer: cp
   std_min: 0.05        # feature-leaf std bounds in standardised units
   std_max: 2.0
