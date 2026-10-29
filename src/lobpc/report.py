@@ -1,0 +1,81 @@
+"""Write experiment results as CSV, JSON and a Markdown comparison table."""
+
+from __future__ import annotations
+
+import csv
+import json
+from pathlib import Path
+
+from .data import HORIZONS
+
+MAIN_COLS = [
+    ("Model", "model"),
+    ("Missing-data strategy", "strategy"),
+    ("Masking", "masking"),
+    ("Missing rate", "missing_rate"),
+    ("log P(X_O) (nats/sample)", "logp_xo"),
+    ("Target NLL (nats/horizon)", "nll_y"),
+    ("MAE (x 10^-4)", "mae_x1e4"),
+    ("MREC AUC", "mrec_auc"),
+    ("RMSE of E[y] (x 10^-4)", "rmse_x1e4"),
+]
+
+
+def _fmt(v, key: str) -> str:
+    if v is None:
+        return "N/A"
+    if isinstance(v, str):
+        return v
+    if key == "missing_rate":
+        return f"{100 * v:.1f}%"
+    if key in ("logp_xo",):
+        return f"{v:.2f}"
+    return f"{v:.4f}"
+
+
+def markdown_table(rows: list[dict]) -> str:
+    best_mae, best_rec = {}, {}
+    for r in rows:
+        g = r["regime"]
+        best_mae[g] = min(best_mae.get(g, float("inf")), r["mae_x1e4"])
+        best_rec[g] = max(best_rec.get(g, -float("inf")), r["mrec_auc"])
+    head = "| " + " | ".join(c for c, _ in MAIN_COLS) + " |"
+    sep = "| " + " | ".join(":---" for _ in MAIN_COLS) + " |"
+    lines = [head, sep]
+    for r in rows:
+        cells = []
+        for _, key in MAIN_COLS:
+            cell = _fmt(r.get(key), key)
+            if key == "mae_x1e4" and r[key] == best_mae[r["regime"]]:
+                cell = f"**{cell}**"
+            if key == "mrec_auc" and r[key] == best_rec[r["regime"]]:
+                cell = f"**{cell}**"
+            cells.append(cell)
+        lines.append("| " + " | ".join(cells) + " |")
+    return "\n".join(lines)
+
+
+def horizon_table(rows: list[dict]) -> str:
+    cols = [f"k={k}" for k in HORIZONS]
+    lines = ["| Model | Strategy | Masking | " + " | ".join(cols) + " |",
+             "| :--- | :--- | :--- | " + " | ".join(":---" for _ in cols) + " |"]
+    for r in rows:
+        vals = " | ".join(f"{r[f'mae_k{k}']:.4f}" for k in HORIZONS)
+        lines.append(f"| {r['model']} | {r['strategy']} | {r['masking']} | {vals} |")
+    return "\n".join(lines)
+
+
+def write_reports(rows: list[dict], out: Path) -> None:
+    out = Path(out)
+    keys = sorted({k for r in rows for k in r}, key=lambda k: (k not in dict(MAIN_COLS).values(), k))
+    with open(out / "results.csv", "w", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=keys)
+        w.writeheader()
+        w.writerows(rows)
+    (out / "results.json").write_text(json.dumps(rows, indent=2))
+    md = ["## Baseline comparison", "", markdown_table(rows), "",
+          "Bold marks the best MAE / MREC AUC within each masking regime. MAE and MREC score",
+          "each model's point forecast (the predictive median unless configured otherwise);",
+          "RMSE scores the expected prediction E[y | evidence].", "",
+          "## MAE per horizon (x 10^-4)", "", horizon_table(rows), ""]
+    (out / "results.md").write_text("\n".join(md))

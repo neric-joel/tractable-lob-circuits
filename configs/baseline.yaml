@@ -1,0 +1,49 @@
+# Baseline milestone: static PC vs. GRU-GBN, mean-imputed Gaussian NB and GRU
+# on the 10-level FI-2010 book (NoAuction, DecPre, train days 1-7, test days 8-10).
+seed: 0
+device: auto
+val_fraction: 0.1
+
+# Model inputs per snapshot: 'relative' = 10-level book as distances from the mid (bps),
+# log volumes, plus the latest mid-price return (41 features); 'raw' = the 40 values as given.
+features: relative
+
+# Point forecast scored by MAE / MREC: 'median' (Bayes-optimal under absolute error;
+# the standard GRU is then trained with an L1 loss) or 'mean'.
+point_estimate: median
+
+# Synthetic feature-masking regimes applied to the test stream (shared by all models).
+regimes: [clean, random-10, random-20, random-30, burst-10, burst-20, burst-30]
+burst:
+  mean_length: 10      # mean burst duration, in snapshots
+  group: level         # a burst drops all four features of a price level together
+
+# Imputation strategies evaluated for the baselines (the PC never imputes).
+strategies: [mean, ffill]
+
+pc:
+  window: 1            # snapshots per sample (flattened); 1 = current book only
+  region_graph: random-binary-tree
+  num_units: 32
+  sum_product_layer: cp
+  std_min: 0.05        # leaf std bounds in standardised units
+  std_max: 2.0
+  epochs: 40
+  batch_size: 1024
+  lr: 0.01
+  cond_weight: 1.0     # weight of the log p(y | x) term added to log p(x, y)
+  patience: 4
+  max_train: null
+
+gnb:
+  n_bins: 10
+  var_smoothing: 0.001
+
+rnn:
+  window: 10           # history length for GRU and GRU-GBN
+  hidden: 64
+  epochs: 20
+  batch_size: 512
+  lr: 0.001
+  patience: 3
+  min_std: 0.05        # GRU-GBN Gaussian std floor (standardised units)
