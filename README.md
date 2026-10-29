@@ -79,11 +79,39 @@ Findings:
 Model selection (region graph, input window, training weight, circuit size, leaf
 floors) used the validation split only.
 
-Caveats:
+### Robustness across seeds
 
-* Each masking regime uses one mask draw, and there are no confidence intervals yet.
-  MAE differences around 0.001 are within noise.
-* The training file concatenates stocks and days without identifiers. Stock changes
+The configuration was re-run with three seeds. Each seed changes the model
+initialisation, the structure-learning sample and the test masks. Re-running seed 0
+reproduces the table above exactly. Mean ± standard deviation over the three runs, in
+the layout of the project plan (full table in
+[`results/baseline/seeds.md`](results/baseline/seeds.md)):
+
+| Model Architecture | Missing Data Strategy | Masking Level | Exact Marginal Log-Likelihood log P(X_O) | MAE (x 10^-4) | MREC AUC |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| Static PC | Exact marginalisation (missing leaves = 1) | 0% (Clean) | -1.17 ± 0.38 (exact) | 1.1876 ± 0.0028 | 0.8943 ± 0.0002 |
+| Static PC | Exact marginalisation (missing leaves = 1) | 10% Random | -1.84 ± 0.37 (exact) | 1.1860 ± 0.0018 | 0.8944 ± 0.0001 |
+| Static PC | Exact marginalisation (missing leaves = 1) | 30% Random | -3.02 ± 0.32 (exact) | 1.1820 ± 0.0010 | 0.8948 ± 0.0001 |
+| Static PC | Exact marginalisation (missing leaves = 1) | 30% Burst | -2.90 ± 0.36 (exact) | 1.1819 ± 0.0013 | 0.8948 ± 0.0001 |
+| GRU-GBN | Mean imputation (history) | 30% Random | -28.07 ± 0.39 (imputed history) | 1.5560 ± 0.0070 | 0.8585 ± 0.0007 |
+| GRU-GBN | Forward-fill (history) | 30% Random | -3.90 ± 0.18 (imputed history) | 1.4702 ± 0.0086 | 0.8665 ± 0.0009 |
+| Gaussian Naive Bayes | Mean imputation | 30% Random | -48.77 ± 0.00 (imputed input) | 1.3523 ± 0.0007 | 0.8799 ± 0.0001 |
+| Standard GRU | Forward-fill | 30% Burst | N/A (discriminative) | 1.2109 ± 0.0025 | 0.8924 ± 0.0002 |
+| Unconditional (training) predictor | None needed (uses no features) | Any (identical in every regime) | N/A | 1.1681 ± 0.0000 | 0.8960 ± 0.0000 |
+
+The conclusions hold across seeds:
+
+* The PC has the lowest MAE and highest MREC AUC of the four models at 10/20/30%
+  random and 20/30% burst dropout.
+* At 10% burst it ties the mean-imputed GRU within one standard deviation (MAE
+  1.1853 ± 0.0024 vs. 1.1874 ± 0.0026).
+* On clean data the GRU is slightly better (1.1824 ± 0.0037 vs. 1.1876 ± 0.0028).
+* The PC's target NLL stays between 2.106 and 2.112, below the empirical reference
+  (2.274), in every regime.
+* The GRU keeps the best RMSE in every regime.
+* The unconditional median remains best in MAE throughout.
+
+Caveat: the training file concatenates stocks and days without identifiers. Stock changes
   are detected from price discontinuities, but an overnight gap within the same stock
   smaller than 2% cannot be detected. This affects at most ten targets per missed
   boundary, a negligible fraction of the 229k training snapshots. The single-day test

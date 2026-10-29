@@ -1,0 +1,57 @@
+model,strategy,regime,masking,n_runs,missing_rate,missing_rate_std,logp_xo,logp_xo_std,nll_y,nll_y_std,mae_x1e4,mae_x1e4_std,mrec_auc,mrec_auc_std,rmse_x1e4,rmse_x1e4_std
+Unconditional (training) predictor,-,clean,0% (Clean),3,0.0,0.0,,,2.27443,0.0,1.16805,0.0,0.896,0.0,2.40114,0.0
+Static PC,Exact marginalisation,clean,0% (Clean),3,0.0,0.0,-1.172,0.3809,2.10611,0.01357,1.18758,0.00279,0.89431,0.00019,2.37183,0.00841
+Gaussian Naive Bayes,Mean imputation,clean,0% (Clean),3,0.0,0.0,-53.517,0.0,3.3428,0.0,1.46808,0.0,0.86906,0.0,2.51071,0.0
+Standard GRU,Mean imputation,clean,0% (Clean),3,0.0,0.0,,,3.45696,0.00356,1.18235,0.00368,0.89464,0.0003,2.29554,0.00358
+GRU-GBN,Mean imputation (history) + exact GBN (current),clean,0% (Clean),3,0.0,0.0,-2.0765,0.354,3.74907,0.01893,1.45476,0.01072,0.8676,0.00104,2.35129,0.00682
+Gaussian Naive Bayes,Forward-fill,clean,0% (Clean),3,0.0,0.0,-53.517,0.0,3.3428,0.0,1.46808,0.0,0.86906,0.0,2.51071,0.0
+Standard GRU,Forward-fill,clean,0% (Clean),3,0.0,0.0,,,3.45696,0.00356,1.18235,0.00368,0.89464,0.0003,2.29554,0.00358
+GRU-GBN,Forward-fill (history) + exact GBN (current),clean,0% (Clean),3,0.0,0.0,-2.0765,0.354,3.74907,0.01893,1.45476,0.01072,0.8676,0.00104,2.35129,0.00682
+Unconditional (training) predictor,-,random-10,10% Random,3,0.10001,6e-05,,,2.27443,0.0,1.16805,0.0,0.896,0.0,2.40114,0.0
+Static PC,Exact marginalisation,random-10,10% Random,3,0.10001,6e-05,-1.8432,0.3695,2.10773,0.0124,1.18598,0.00183,0.89445,0.00012,2.37455,0.00724
+Gaussian Naive Bayes,Mean imputation,random-10,10% Random,3,0.10001,6e-05,-51.955,0.004,3.25688,0.00031,1.43059,0.00031,0.87262,4e-05,2.49414,0.00031
+Standard GRU,Mean imputation,random-10,10% Random,3,0.10001,6e-05,,,3.4709,0.00349,1.20127,0.00307,0.89317,0.00026,2.3345,0.00445
+GRU-GBN,Mean imputation (history) + exact GBN (current),random-10,10% Random,3,0.10001,6e-05,-13.1964,0.1727,3.78379,0.01314,1.49551,0.01084,0.86387,0.00104,2.38198,0.0078
+Gaussian Naive Bayes,Forward-fill,random-10,10% Random,3,0.10001,6e-05,-53.5247,0.0024,3.34391,0.00042,1.46975,0.00022,0.86893,2e-05,2.51416,0.00047
+Standard GRU,Forward-fill,random-10,10% Random,3,0.10001,6e-05,,,3.46261,0.00353,1.18962,0.00347,0.89407,0.00028,2.31118,0.0041
+GRU-GBN,Forward-fill (history) + exact GBN (current),random-10,10% Random,3,0.10001,6e-05,-2.6657,0.2952,3.75441,0.01866,1.45973,0.01002,0.86723,0.00098,2.36362,0.00588
+Unconditional (training) predictor,-,random-20,20% Random,3,0.20001,0.00014,,,2.27443,0.0,1.16805,0.0,0.896,0.0,2.40114,0.0
+Static PC,Exact marginalisation,random-20,20% Random,3,0.20001,0.00014,-2.462,0.3438,2.10929,0.01105,1.18391,0.00147,0.89463,0.00011,2.37499,0.00538
+Gaussian Naive Bayes,Mean imputation,random-20,20% Random,3,0.20001,0.00014,-50.3755,0.0046,3.16836,0.00033,1.39132,0.00121,0.87632,0.00013,2.47841,0.00109
+Standard GRU,Mean imputation,random-20,20% Random,3,0.20001,0.00014,,,3.48287,0.00433,1.2172,0.00367,0.89194,0.00032,2.36807,0.00996
+GRU-GBN,Mean imputation (history) + exact GBN (current),random-20,20% Random,3,0.20001,0.00014,-21.7097,0.2883,3.81771,0.01065,1.52869,0.00962,0.8609,0.00091,2.41247,0.00907
+Gaussian Naive Bayes,Forward-fill,random-20,20% Random,3,0.20001,0.00014,-53.5307,0.0079,3.34456,7e-05,1.4718,0.00056,0.86877,5e-05,2.51887,0.00151
+Standard GRU,Forward-fill,random-20,20% Random,3,0.20001,0.00014,,,3.46835,0.00338,1.19701,0.00308,0.89349,0.00026,2.32753,0.00521
+GRU-GBN,Forward-fill (history) + exact GBN (current),random-20,20% Random,3,0.20001,0.00014,-3.271,0.2467,3.7596,0.01854,1.46453,0.00883,0.86688,0.00087,2.37733,0.00523
+Unconditional (training) predictor,-,random-30,30% Random,3,0.29993,5e-05,,,2.27443,0.0,1.16805,0.0,0.896,0.0,2.40114,0.0
+Static PC,Exact marginalisation,random-30,30% Random,3,0.29993,5e-05,-3.0168,0.3211,2.11118,0.00994,1.18197,0.00103,0.8948,8e-05,2.3782,0.00384
+Gaussian Naive Bayes,Mean imputation,random-30,30% Random,3,0.29993,5e-05,-48.7699,0.0026,3.07838,0.00077,1.35226,0.00068,0.87994,8e-05,2.46291,0.00221
+Standard GRU,Mean imputation,random-30,30% Random,3,0.29993,5e-05,,,3.49319,0.00355,1.23089,0.00244,0.89088,0.00023,2.39957,0.00966
+GRU-GBN,Mean imputation (history) + exact GBN (current),random-30,30% Random,3,0.29993,5e-05,-28.0689,0.3935,3.84882,0.00974,1.55601,0.00696,0.85847,0.00068,2.43994,0.00773
+Gaussian Naive Bayes,Forward-fill,random-30,30% Random,3,0.29993,5e-05,-53.5343,0.0025,3.34608,0.00048,1.47404,0.00103,0.86859,9e-05,2.52335,0.00035
+Standard GRU,Forward-fill,random-30,30% Random,3,0.29993,5e-05,,,3.47562,0.00323,1.20632,0.00277,0.89275,0.00024,2.34572,0.00227
+GRU-GBN,Forward-fill (history) + exact GBN (current),random-30,30% Random,3,0.29993,5e-05,-3.8956,0.1845,3.76631,0.01775,1.47017,0.00863,0.86645,0.00086,2.39031,0.00532
+Unconditional (training) predictor,-,burst-10,10% Burst,3,0.10058,0.00053,,,2.27443,0.0,1.16805,0.0,0.896,0.0,2.40114,0.0
+Static PC,Exact marginalisation,burst-10,10% Burst,3,0.10058,0.00053,-1.7804,0.3702,2.10785,0.01231,1.18533,0.00239,0.8945,0.00017,2.37348,0.00774
+Gaussian Naive Bayes,Mean imputation,burst-10,10% Burst,3,0.10058,0.00053,-51.9323,0.0092,3.2541,0.00112,1.42342,0.00128,0.87324,0.00012,2.48681,0.00205
+Standard GRU,Mean imputation,burst-10,10% Burst,3,0.10058,0.00053,,,3.46061,0.00286,1.18736,0.00262,0.89427,0.00022,2.31376,0.00046
+GRU-GBN,Mean imputation (history) + exact GBN (current),burst-10,10% Burst,3,0.10058,0.00053,-7.139,0.3184,3.78298,0.01539,1.48509,0.00925,0.86494,0.00096,2.38484,0.0054
+Gaussian Naive Bayes,Forward-fill,burst-10,10% Burst,3,0.10058,0.00053,-53.5324,0.0209,3.34272,0.00034,1.47033,0.0012,0.86891,8e-05,2.51655,0.00169
+Standard GRU,Forward-fill,burst-10,10% Burst,3,0.10058,0.00053,,,3.46502,0.00308,1.19264,0.00286,0.89383,0.00024,2.32084,0.00493
+GRU-GBN,Forward-fill (history) + exact GBN (current),burst-10,10% Burst,3,0.10058,0.00053,-2.8637,0.2792,3.76171,0.01762,1.46477,0.01047,0.86682,0.00102,2.37283,0.00605
+Unconditional (training) predictor,-,burst-20,20% Burst,3,0.20041,0.00073,,,2.27443,0.0,1.16805,0.0,0.896,0.0,2.40114,0.0
+Static PC,Exact marginalisation,burst-20,20% Burst,3,0.20041,0.00073,-2.3386,0.3463,2.10939,0.01192,1.18351,0.00097,0.89466,5e-05,2.3749,0.00649
+Gaussian Naive Bayes,Mean imputation,burst-20,20% Burst,3,0.20041,0.00073,-50.3433,0.0115,3.16435,0.0004,1.3791,0.00141,0.87736,0.00013,2.46355,0.0016
+Standard GRU,Mean imputation,burst-20,20% Burst,3,0.20041,0.00073,,,3.4637,0.00342,1.19165,0.00319,0.89396,0.00025,2.32903,0.00374
+GRU-GBN,Mean imputation (history) + exact GBN (current),burst-20,20% Burst,3,0.20041,0.00073,-11.6288,0.1092,3.81005,0.01166,1.50678,0.00615,0.86308,0.00073,2.41225,0.00171
+Gaussian Naive Bayes,Forward-fill,burst-20,20% Burst,3,0.20041,0.00073,-53.5497,0.0208,3.34275,0.00123,1.47386,0.00088,0.86869,0.0001,2.52532,0.00144
+Standard GRU,Forward-fill,burst-20,20% Burst,3,0.20041,0.00073,,,3.47423,0.00379,1.20447,0.00368,0.89291,0.0003,2.34671,0.01079
+GRU-GBN,Forward-fill (history) + exact GBN (current),burst-20,20% Burst,3,0.20041,0.00073,-3.5298,0.1807,3.77458,0.01325,1.47349,0.00742,0.86613,0.0008,2.39098,0.00098
+Unconditional (training) predictor,-,burst-30,30% Burst,3,0.30053,0.00105,,,2.27443,0.0,1.16805,0.0,0.896,0.0,2.40114,0.0
+Static PC,Exact marginalisation,burst-30,30% Burst,3,0.30053,0.00105,-2.8968,0.3593,2.11194,0.01067,1.18192,0.0013,0.89479,0.0001,2.37747,0.00623
+Gaussian Naive Bayes,Mean imputation,burst-30,30% Burst,3,0.30053,0.00105,-48.7378,0.0133,3.07979,0.00114,1.34006,0.00169,0.88096,0.00014,2.44736,0.00218
+Standard GRU,Mean imputation,burst-30,30% Burst,3,0.30053,0.00105,,,3.46695,0.00183,1.19624,0.00159,0.89362,0.00011,2.3494,0.00319
+GRU-GBN,Mean imputation (history) + exact GBN (current),burst-30,30% Burst,3,0.30053,0.00105,-15.5677,0.4982,3.83639,0.00397,1.52105,0.00761,0.86185,0.00084,2.43259,0.00685
+Gaussian Naive Bayes,Forward-fill,burst-30,30% Burst,3,0.30053,0.00105,-53.5769,0.0356,3.34741,0.00031,1.47776,0.00071,0.86834,6e-05,2.53093,0.00298
+Standard GRU,Forward-fill,burst-30,30% Burst,3,0.30053,0.00105,,,3.47922,0.00313,1.21087,0.0025,0.89241,0.00021,2.36538,0.00896
+GRU-GBN,Forward-fill (history) + exact GBN (current),burst-30,30% Burst,3,0.30053,0.00105,-4.1578,0.1602,3.7844,0.01162,1.48071,0.01002,0.86556,0.00097,2.40523,0.006

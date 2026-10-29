@@ -7,6 +7,12 @@
     "train_seconds": {"static_pc": 325.3, "naive_bayes": 0.6, "gru_l1": 6.0, "gru_mse": 2.9, "gru_gbn": 16.0},
     "static_pc_latency_us_per_sample": 7.1
   },
+  "verification": {
+    "seeds": [0, 1, 2],
+    "seed_0_rerun_matches_reported_results": "exactly (max abs difference 0 on every metric)",
+    "test_suite_on_gpu_node": "38 passed",
+    "seed_tables": "results/baseline/seeds.md"
+  },
   "targets": {
     "horizons": [1, 2, 3, 5, 10],
     "train_std_x1e4": [2.517, 2.721, 2.983, 3.489, 4.634],
