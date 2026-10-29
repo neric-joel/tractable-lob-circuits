@@ -102,6 +102,45 @@ def make_features(lob: np.ndarray, seg: np.ndarray, mode: str = "relative") -> n
     return out
 
 
+def _ffill_in_blocks(v: np.ndarray, seg: np.ndarray) -> np.ndarray:
+    """Carry the last non-NaN value of v forward within each block (NaN before the first)."""
+    n = len(v)
+    idx = np.maximum.accumulate(np.where(np.isnan(v), -1, np.arange(n)))
+    block_start = np.r_[0, np.flatnonzero(np.diff(seg)) + 1]
+    start_of_row = block_start[np.searchsorted(block_start, np.arange(n), side="right") - 1]
+    return np.where(idx >= start_of_row, v[np.clip(idx, 0, None)], np.nan)
+
+
+def masked_features(lob: np.ndarray, seg: np.ndarray, raw_mask: np.ndarray,
+                    mode: str = "relative") -> np.ndarray:
+    """Model inputs as seen by a feed that lost the raw book entries ``raw_mask`` (N, 40).
+
+    Masking is applied to the received book, before any feature is derived, so a derived
+    feature never carries information about a missing entry. A price or volume is known
+    only where it was received and the mid only where both best prices were. Relative
+    prices are measured from the latest known mid of the block (the current one when both
+    best prices arrived), and the mid return is known only when the mid is known at s and
+    s - 1 (0 at a block start, as for clean data). Unknown entries are NaN. With nothing
+    masked this equals :func:`make_features`.
+    """
+    book = np.where(raw_mask, np.nan, lob)
+    if mode == "raw":
+        return book
+    if mode != "relative":
+        raise ValueError(f"unknown feature mode '{mode}'")
+    mid = 0.5 * (book[:, ASK_PRICE_COLS[0]] + book[:, BID_PRICE_COLS[0]])
+    ref = _ffill_in_blocks(mid, seg)[:, None]
+    out = np.empty((len(lob), N_FEATURES["relative"]))
+    out[:, ASK_PRICE_COLS] = (book[:, ASK_PRICE_COLS] / ref - 1.0) * 1e4
+    out[:, BID_PRICE_COLS] = (1.0 - book[:, BID_PRICE_COLS] / ref) * 1e4
+    out[:, VOLUME_COLS] = book[:, VOLUME_COLS]
+    dmid = np.r_[np.nan, np.diff(np.log(mid))] * 1e4
+    start = np.r_[True, np.diff(seg) != 0]
+    dmid[start] = np.where(np.isnan(mid[start]), np.nan, 0.0)
+    out[:, N_LOB] = dmid
+    return out
+
+
 def smoothed_returns(mid: np.ndarray, seg: np.ndarray, horizons=HORIZONS) -> np.ndarray:
     """FI-2010 style targets: y_t^k = (mean(m_{t+1..t+k}) - m_t) / m_t, NaN past block ends."""
     n = len(mid)

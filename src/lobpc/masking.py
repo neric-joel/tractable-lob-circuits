@@ -1,6 +1,9 @@
 """Synthetic feature-masking regimes and the imputation strategies used by the baselines.
 
 Masks are boolean arrays over a stream of snapshots, shape (T, F), with True = missing.
+They are drawn over the raw book entries (F = 40) and applied before any feature is
+derived (see :func:`lobpc.data.masked_features`); the imputation helpers then work on the
+resulting feature-level mask.
 
 * Random dropout: every entry is dropped independently with probability ``rate``.
 * Burst dropout: entries are dropped in contiguous runs over time, as produced by a
@@ -75,11 +78,8 @@ def feature_groups(n_features: int, group: str) -> list[np.ndarray]:
     if group == "feature":
         return [np.array([j]) for j in range(n_features)]
     if group == "level":
-        # four book features per level; derived extras (e.g. the mid return) depend on
-        # the level-1 prices and drop with level 1
-        groups = [np.arange(4 * lvl, 4 * lvl + 4) for lvl in range(LEVELS)]
-        groups[0] = np.r_[groups[0], np.arange(4 * LEVELS, n_features)]
-        return groups
+        # the four book entries of a price level (ask/bid price and volume) drop together
+        return [np.arange(4 * lvl, 4 * lvl + 4) for lvl in range(LEVELS)]
     if group == "snapshot":
         return [np.arange(n_features)]
     raise ValueError(f"unknown burst group '{group}'")

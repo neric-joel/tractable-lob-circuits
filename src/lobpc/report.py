@@ -12,7 +12,8 @@ MAIN_COLS = [
     ("Model", "model"),
     ("Missing-data strategy", "strategy"),
     ("Masking", "masking"),
-    ("Missing rate", "missing_rate"),
+    ("Book entries missing", "missing_rate"),
+    ("Inputs unknown", "feature_missing_rate"),
     ("log P(X_O) (nats/sample)", "logp_xo"),
     ("Target NLL, 0.1 bp bins (nats/horizon)", "nll_y"),
     ("MAE (x 10^-4)", "mae_x1e4"),
@@ -26,7 +27,7 @@ def _fmt(v, key: str, std: float | None = None) -> str:
         return "N/A"
     if isinstance(v, str):
         return v
-    if key == "missing_rate":
+    if key in ("missing_rate", "feature_missing_rate"):
         return f"{100 * v:.1f}%"
     spec = ".2f" if key == "logp_xo" else ".4f"
     text = format(v, spec)
@@ -127,6 +128,10 @@ def write_reports(rows: list[dict], out: Path) -> None:
     md = ["## Summary (project-plan layout)", "", plan_table(rows), "",
           "The unconditional reference and every other strategy are in the full table below.", "",
           "## Baseline comparison", "", markdown_table(rows), "",
+          "Masks are drawn over the 40 raw book entries and applied before the features are",
+          "derived. A missing best price leaves the mid unknown: the remaining prices are then",
+          "measured from the last known mid, and the mid return is unknown. \"Inputs unknown\"",
+          "is the resulting share of the 41 model inputs that are missing.", "",
           "Bold marks the best value of each metric within a masking regime. MAE and MREC score",
           "each model's point forecast (the predictive median unless configured otherwise);",
           "RMSE scores the expected prediction E[y | evidence]. Target NLL is -log P(|Y - y| <= 0.1 bp)",

@@ -52,6 +52,9 @@ def test_experiment_runs_end_to_end(tmp_path):
     pc_rows = [r for r in rows if r["model"] == "Static PC"]
     assert all(np.isfinite(r["logp_xo"]) and np.isfinite(r["nll_y"]) for r in pc_rows)
     assert pc_rows[1]["missing_rate"] > 0.15
+    assert pc_rows[0]["feature_missing_rate"] == 0.0  # clean inputs equal the training features
+    # a lost best quote also hides the mid return, so more inputs than book entries are unknown
+    assert pc_rows[1]["feature_missing_rate"] > pc_rows[1]["missing_rate"]
     out = tmp_path / "run"
     assert (out / "results.md").exists() and (out / "results.csv").exists()
     assert json.loads((out / "summary.json").read_text())["eval_samples"] > 0

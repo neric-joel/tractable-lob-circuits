@@ -7,11 +7,21 @@
     "train_seconds": {"static_pc": 325.3, "naive_bayes": 0.6, "gru_l1": 6.0, "gru_mse": 2.9, "gru_gbn": 16.0},
     "static_pc_latency_us_per_sample": 7.1
   },
+  "masking": {
+    "protocol": "masks over the 40 raw book entries, applied before the features are derived (lobpc.data.masked_features)",
+    "inputs_unknown_at_30pct": {"random": 0.311, "burst": 0.300}
+  },
   "verification": {
     "seeds": [0, 1, 2],
-    "seed_0_rerun_matches_reported_results": "exactly (max abs difference 0 on every metric)",
-    "test_suite_on_gpu_node": "38 passed",
-    "seed_tables": "results/baseline/seeds.md"
+    "clean_rows_match_previous_runs": "exactly (max abs difference 0 on every metric, all three seeds)",
+    "test_suite_on_gpu_node": "41 passed",
+    "seed_tables": "results/baseline/seeds.md",
+    "previous_protocol_check": {
+      "description": "masking the derived features instead of the book: share of test steps with a mid move whose return is recovered exactly from an unchanged deeper price level",
+      "test_steps_with_mid_move": 25242,
+      "share_recovered_exactly": 0.895,
+      "max_recovery_error_bp": 4.3e-12
+    }
   },
   "targets": {
     "horizons": [1, 2, 3, 5, 10],

@@ -3,8 +3,10 @@
 Usage:
     python -m lobpc.experiment --config configs/baseline.yaml --data-dir data/raw --out runs/baseline
 
-All models are trained once on clean data. For every masking regime a single test mask is
-drawn and shared by all models; every model is scored on the same evaluation indices.
+All models are trained once on clean data. For every masking regime a single mask over the
+raw test book is drawn and shared by all models; features are derived from the masked book,
+so no input carries information about a missing entry. Every model is scored on the same
+evaluation indices.
 """
 
 from __future__ import annotations
@@ -20,8 +22,8 @@ import numpy as np
 import torch
 import yaml
 
-from .data import (HORIZONS, FeatureScaler, TargetScaler, gather_windows, load_splits,
-                   make_features, valid_indices)
+from .data import (HORIZONS, N_LOB, FeatureScaler, TargetScaler, gather_windows, load_splits,
+                   make_features, masked_features, valid_indices)
 from .masking import impute, make_mask, parse_regimes
 from .metrics import (empirical_interval_logprob, gaussian_interval_logprob,
                       laplace_interval_logprob, mae, rec_auc, rec_eps_max)
@@ -132,9 +134,9 @@ def run(cfg: dict) -> list[dict]:
     log("train targets: std (x1e-4) " + np.array2string(np.array(target_stats["std_x1e4"]), precision=3)
         + "  share |y|<0.1bp " + np.array2string(np.array(target_stats["frac_abs_below_0.1bp"]), precision=3))
 
-    f_tr, f_va, f_te = (make_features(s.lob, s.seg, cfg["features"]) for s in (train, val, test))
+    f_tr, f_va = (make_features(s.lob, s.seg, cfg["features"]) for s in (train, val))
     fs = FeatureScaler().fit(f_tr)
-    x_tr, x_va, x_te = fs.transform(f_tr), fs.transform(f_va), fs.transform(f_te)
+    x_tr, x_va = fs.transform(f_tr), fs.transform(f_va)  # test inputs are built per regime
     n_f = x_tr.shape[1]
     log(f"features={cfg['features']} ({n_f} per snapshot), point estimate={cfg['point_estimate']}")
     ts = TargetScaler().fit(train.y)
@@ -297,12 +299,13 @@ def run(cfg: dict) -> list[dict]:
     reference = score(unconditional(y_eval))  # uses no features, so identical in every regime
     for regime in parse_regimes(cfg["regimes"]):
         mseed = seed * 100_003 + zlib.crc32(regime.name.encode())
-        mask = make_mask(regime, len(test), n_f, mseed, cfg["burst"]["mean_length"],
-                         cfg["burst"]["group"])
-        rate = float(mask[i_te].mean())
-        meta = {"regime": regime.name, "masking": regime.label, "missing_rate": rate}
-        x_cur = x_te.copy()
-        x_cur[mask] = np.nan
+        raw_mask = make_mask(regime, len(test), N_LOB, mseed, cfg["burst"]["mean_length"],
+                             cfg["burst"]["group"])
+        x_cur = fs.transform(masked_features(test.lob, test.seg, raw_mask, cfg["features"]))
+        mask = np.isnan(x_cur)  # unknown inputs, including features derived from missing entries
+        rate, feat_rate = float(raw_mask[i_te].mean()), float(mask[i_te].mean())
+        meta = {"regime": regime.name, "masking": regime.label, "missing_rate": rate,
+                "feature_missing_rate": feat_rate}
 
         rows.append({"model": "Unconditional (training) predictor", "strategy": "-", **meta,
                      **reference})
@@ -310,7 +313,7 @@ def run(cfg: dict) -> list[dict]:
         rows.append({"model": "Static PC", "strategy": "Exact marginalisation", **meta, **score(p),
                      "latency_us": p["latency_us"]})
         for strategy in cfg["strategies"]:
-            x_imp = impute(x_te, mask, test.seg, strategy)
+            x_imp = impute(x_cur, mask, test.seg, strategy)
             sname = {"mean": "Mean imputation", "ffill": "Forward-fill"}[strategy]
             rows.append({"model": "Gaussian Naive Bayes", "strategy": sname, **meta,
                          **score(predict_gnb(x_imp, i_te, y_eval))})
@@ -319,7 +322,7 @@ def run(cfg: dict) -> list[dict]:
             rows.append({"model": "GRU-GBN", "strategy": f"{sname} (history) + exact GBN (current)",
                          **meta, **score(predict_gbn(x_imp, x_cur, mask, i_te, y_eval))})
         last = [r for r in rows if r["regime"] == regime.name]
-        log(f"[eval] {regime.name:>9s} missing={rate:.3f} | "
+        log(f"[eval] {regime.name:>9s} missing={rate:.3f} inputs={feat_rate:.3f} | "
             + " | ".join(f"{r['model'][:10]}/{r['strategy'][:4]} mae={r['mae_x1e4']:.3f}" for r in last))
 
     meta = {"timings_s": timings, "pc_parameters": n_params, "eval_samples": int(len(i_te)),

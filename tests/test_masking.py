@@ -26,9 +26,10 @@ def test_burst_mask_rate_and_burst_length(rate):
     assert np.array_equal(m[:, 0], m[:, 3]) and not np.array_equal(m[:, 0], m[:, 4])
 
 
-def test_burst_extra_features_follow_level_one():
-    m = burst_mask(5000, 41, 0.2, np.random.default_rng(2), mean_burst=10, group="level")
-    assert np.array_equal(m[:, 40], m[:, 0])
+def test_burst_levels_cover_the_raw_book():
+    m = burst_mask(5000, 40, 0.2, np.random.default_rng(2), mean_burst=10, group="level")
+    assert m.shape == (5000, 40)
+    assert all(np.array_equal(m[:, 4 * l], m[:, 4 * l + j]) for l in range(10) for j in range(4))
 
 
 def test_make_mask_reproducible_and_clean():

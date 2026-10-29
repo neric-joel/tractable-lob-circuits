@@ -15,7 +15,8 @@ import numpy as np
 
 from .report import markdown_table, plan_table
 
-METRICS = ("missing_rate", "logp_xo", "nll_y", "mae_x1e4", "mrec_auc", "rmse_x1e4")
+METRICS = ("missing_rate", "feature_missing_rate", "logp_xo", "nll_y", "mae_x1e4", "mrec_auc",
+           "rmse_x1e4")
 
 
 def load_runs(dirs: list[str | Path]) -> list[list[dict]]:

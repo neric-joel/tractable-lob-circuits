@@ -1,8 +1,8 @@
 import numpy as np
 import pytest
 
-from lobpc.data import (N_FEATURES, Stream, gather_windows, make_features, returns_to_labels,
-                        segment_ids, smoothed_returns, valid_indices)
+from lobpc.data import (N_FEATURES, Stream, gather_windows, make_features, masked_features,
+                        returns_to_labels, segment_ids, smoothed_returns, valid_indices)
 from lobpc.metrics import mae, rec_auc, rec_curve
 
 
@@ -48,6 +48,54 @@ def test_relative_features():
     assert feats[1, 40] == pytest.approx(np.log(10.1 / 10.0) * 1e4, rel=1e-3)
     assert feats[2, 40] == 0.0                                 # new block: no return across it
     assert np.array_equal(make_features(lob, segment_ids(lob), "raw"), lob)
+
+
+def _book(mids: np.ndarray) -> np.ndarray:
+    """Book whose level-k prices sit k ticks of 0.01 from the best quotes, which straddle mid."""
+    lob = np.zeros((len(mids), 40))
+    for lvl in range(10):
+        lob[:, 4 * lvl] = mids + 0.005 + 0.01 * lvl
+        lob[:, 4 * lvl + 2] = mids - 0.005 - 0.01 * lvl
+        lob[:, 4 * lvl + 1] = lob[:, 4 * lvl + 3] = 1.0 + lvl
+    return lob
+
+
+def test_masked_features_without_mask_equal_clean_features():
+    lob = _book(np.array([10.0, 10.01, 10.02, 20.0, 20.01]))
+    seg = segment_ids(lob)
+    no_mask = np.zeros(lob.shape, bool)
+    for mode in ("relative", "raw"):
+        assert np.array_equal(masked_features(lob, seg, no_mask, mode), make_features(lob, seg, mode))
+
+
+def test_missing_best_quote_hides_the_mid():
+    """With one best price missing, nothing at that snapshot may reveal the current mid."""
+    mids = np.array([10.0, 10.01, 10.02, 10.03])
+    lob = _book(mids)
+    seg = np.zeros(4, np.int64)
+    mask = np.zeros(lob.shape, bool)
+    mask[2, 0] = True  # best ask lost at s = 2
+    f = masked_features(lob, seg, mask)
+    assert np.isnan(f[2, 0]) and np.isnan(f[2, 40]) and np.isnan(f[3, 40])
+    # the best bid and deeper prices are measured from the last known mid (s = 1) ...
+    assert f[2, 2] == pytest.approx((1 - lob[2, 2] / mids[1]) * 1e4)
+    assert f[2, 4] == pytest.approx((lob[2, 4] / mids[1] - 1) * 1e4)
+    # ... so they differ from the clean features, which use the true mid at s = 2
+    clean = make_features(lob, seg)
+    assert abs(f[2, 4] - clean[2, 4]) > 1.0
+    # volumes and the other snapshots are unaffected
+    assert f[2, 1] == clean[2, 1]
+    assert np.allclose(f[[0, 1]], clean[[0, 1]]) and np.allclose(f[3, :40], clean[3, :40])
+
+
+def test_mid_unknown_from_block_start():
+    lob = _book(np.array([10.0, 10.01, 10.02]))
+    mask = np.zeros(lob.shape, bool)
+    mask[0, 2] = True  # best bid lost at the first snapshot of the block
+    f = masked_features(lob, np.zeros(3, np.int64), mask)
+    assert np.isnan(f[0, :40:2]).all()        # no reference mid yet: every price unknown
+    assert not np.isnan(f[0, 1:40:2]).any()   # volumes still arrive
+    assert np.isnan(f[0, 40]) and np.isnan(f[1, 40]) and not np.isnan(f[2, 40])
 
 
 def test_labels_from_returns():

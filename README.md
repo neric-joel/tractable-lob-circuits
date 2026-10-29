@@ -26,8 +26,8 @@ This repository contains the **baseline milestone** of the project:
 ## Results
 
 The models are trained on clean FI-2010 days 1-7 and tested on 139,302 evaluation
-samples from days 8-10, with features removed by the masking simulator. Forecasts cover
-five horizons, and returns are in units of 10⁻⁴ (basis points). The full table,
+samples from days 8-10, with book entries removed by the masking simulator. Forecasts
+cover five horizons, and returns are in units of 10⁻⁴ (basis points). The full table,
 including every imputation strategy and per-horizon errors, is in
 [`results/baseline/results.md`](results/baseline/results.md); the run summary and the
 validation-based model selection are in
@@ -37,42 +37,43 @@ validation-based model selection are in
 | :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: |
 | Unconditional (training distribution) | - | any | N/A | 2.274 | **1.1681** | **0.8960** | 2.401 |
 | Static PC | exact marginalisation | 0% | -0.97 | **2.099** | 1.1868 | 0.8944 | 2.373 |
-| Static PC | exact marginalisation | 30% random | -2.85 | **2.106** | 1.1809 | 0.8949 | 2.379 |
-| Static PC | exact marginalisation | 30% burst | -2.71 | **2.106** | 1.1806 | 0.8949 | 2.378 |
+| Static PC | exact marginalisation | 30% random | -5.04 | **2.118** | 1.1825 | 0.8948 | **2.385** |
+| Static PC | exact marginalisation | 30% burst | -4.77 | **2.110** | 1.1808 | 0.8949 | **2.379** |
 | Standard GRU | - | 0% | N/A | 3.461 | 1.1864 | 0.8943 | **2.298** |
-| Standard GRU | mean imputation | 30% random | N/A | 3.496 | 1.2329 | 0.8907 | 2.389 |
-| Standard GRU | forward fill | 30% random | N/A | 3.479 | 1.2095 | 0.8925 | **2.344** |
-| Standard GRU | mean imputation | 30% burst | N/A | 3.468 | 1.1959 | 0.8936 | **2.346** |
+| Standard GRU | mean imputation | 30% random | N/A | 3.504 | 1.2420 | 0.8900 | 2.419 |
+| Standard GRU | forward fill | 30% random | N/A | 3.518 | 1.2566 | 0.8887 | 2.434 |
+| Standard GRU | mean imputation | 30% burst | N/A | 3.478 | 1.2090 | 0.8926 | 2.381 |
 | GRU-GBN | - | 0% | -2.43 | 3.765 | 1.4540 | 0.8678 | 2.354 |
-| GRU-GBN | mean imputation (history) | 30% random | -27.62 | 3.843 | 1.5537 | 0.8587 | 2.445 |
-| GRU-GBN | forward fill (history) | 30% random | -4.04 | 3.781 | 1.4690 | 0.8666 | 2.394 |
+| GRU-GBN | mean imputation (history) | 30% random | -29.82 | 3.862 | 1.5899 | 0.8555 | 2.499 |
+| GRU-GBN | forward fill (history) | 30% random | -7.50 | 3.802 | 1.5185 | 0.8622 | 2.462 |
 | Gaussian naive Bayes | - | 0% | -53.52 | 3.343 | 1.4681 | 0.8691 | 2.511 |
-| Gaussian naive Bayes | mean imputation | 30% random | -48.77 | 3.078 | 1.3517 | 0.8800 | 2.463 |
+| Gaussian naive Bayes | mean imputation | 30% random | -48.92 | 3.085 | 1.3687 | 0.8786 | 2.503 |
 
 Bold marks the best value of each metric within a masking level. Lower is better for
-NLL, MAE and RMSE; higher is better for MREC AUC.
+NLL, MAE and RMSE; higher is better for MREC AUC. At 30% masking, 31% of the model
+inputs are unknown under random dropout (a lost best quote also hides the mid and its
+return) and 30% under burst dropout.
 
 Findings:
 
 * **Calibrated predictive distribution.** The PC is the only model whose predictive
   distribution beats the empirical training distribution of the returns (target NLL
-  2.10 vs. 2.27), and it does so in every regime. The Gaussian and Laplace predictives
-  of the neural baselines (3.4-3.8) and naive Bayes (3.1-3.3) are worse than that
-  reference. They cannot represent the point mass of unchanged mid-prices.
-* **Robustness to missing features.** Missing features are integrated out exactly, so
-  the PC barely changes from 0% to 30% missingness: NLL 2.099 → 2.106, RMSE +0.2%.
-  Imputation-based models degrade more. At 30% random dropout, RMSE rises 4.0% (GRU)
-  and 3.8% (GRU-GBN) with mean imputation, and 2.0% and 1.7% with forward filling.
-  The GRU-GBN's likelihood of the observed features drops from -2.4 to -27.6 nats once
+  2.10-2.12 vs. 2.27), and it does so in every regime. The Gaussian and Laplace
+  predictives of the neural baselines (3.5-3.9) and naive Bayes (3.1-3.4) are worse
+  than that reference. They cannot represent the point mass of unchanged mid-prices.
+* **Robustness to missing data.** Missing inputs are integrated out exactly, so the PC
+  barely changes from 0% to 30% missingness: NLL 2.099 → 2.118, RMSE +0.5%.
+  Imputation-based models degrade more. At 30% random dropout, RMSE rises 5.3% (GRU)
+  and 6.2% (GRU-GBN) with mean imputation, and 5.9% and 4.6% with forward filling.
+  The GRU-GBN's likelihood of the observed features drops from -2.4 to -29.8 nats once
   its history is mean-imputed.
-* **Point accuracy.** The GRU, which sees ten snapshots, gives the most accurate
-  expected prediction in every regime (RMSE 2.30 clean). The single-snapshot PC
-  improves on the unconditional mean (2.37 vs. 2.40) but not on the GRU. In absolute
-  error, no model beats the unconditional median in any regime: about three quarters
-  of one-step returns are zero, and the PC's median forecasts are close to, but
-  slightly worse than, that constant. The PC's MAE shrinking toward 1.168 as features
-  disappear reflects that, not better accuracy. Temporal circuits, the next milestone,
-  target this gap.
+* **Point accuracy.** On clean data the GRU, which sees ten snapshots, gives the most
+  accurate expected prediction (RMSE 2.30). Under 30% masking the single-snapshot PC
+  has the best RMSE of all models (2.385 random, 2.379 burst). In absolute error, no
+  model beats the unconditional median in any regime: about three quarters of one-step
+  returns are zero, and the PC's median forecasts are close to, but slightly worse
+  than, that constant. The PC's MAE shrinking toward 1.168 as inputs disappear reflects
+  that, not better accuracy. Temporal circuits, the next milestone, target this gap.
 * **Speed.** The PC answers marginal and predictive queries in about 7 µs per snapshot
   (batched, A100).
 
@@ -82,34 +83,40 @@ floors) used the validation split only.
 ### Robustness across seeds
 
 The configuration was re-run with three seeds. Each seed changes the model
-initialisation, the structure-learning sample and the test masks. Re-running seed 0
-reproduces the table above exactly. Mean ± standard deviation over the three runs, in
-the layout of the project plan (full table in
+initialisation, the structure-learning sample and the test masks. Mean ± standard
+deviation over the three runs, in the layout of the project plan (full table in
 [`results/baseline/seeds.md`](results/baseline/seeds.md)):
 
 | Model Architecture | Missing Data Strategy | Masking Level | Exact Marginal Log-Likelihood log P(X_O) | MAE (x 10^-4) | MREC AUC |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | Static PC | Exact marginalisation (missing leaves = 1) | 0% (Clean) | -1.17 ± 0.38 (exact) | 1.1876 ± 0.0028 | 0.8943 ± 0.0002 |
-| Static PC | Exact marginalisation (missing leaves = 1) | 10% Random | -1.84 ± 0.37 (exact) | 1.1860 ± 0.0018 | 0.8944 ± 0.0001 |
-| Static PC | Exact marginalisation (missing leaves = 1) | 30% Random | -3.02 ± 0.32 (exact) | 1.1820 ± 0.0010 | 0.8948 ± 0.0001 |
-| Static PC | Exact marginalisation (missing leaves = 1) | 30% Burst | -2.90 ± 0.36 (exact) | 1.1819 ± 0.0013 | 0.8948 ± 0.0001 |
-| GRU-GBN | Mean imputation (history) | 30% Random | -28.07 ± 0.39 (imputed history) | 1.5560 ± 0.0070 | 0.8585 ± 0.0007 |
-| GRU-GBN | Forward-fill (history) | 30% Random | -3.90 ± 0.18 (imputed history) | 1.4702 ± 0.0086 | 0.8665 ± 0.0009 |
-| Gaussian Naive Bayes | Mean imputation | 30% Random | -48.77 ± 0.00 (imputed input) | 1.3523 ± 0.0007 | 0.8799 ± 0.0001 |
-| Standard GRU | Forward-fill | 30% Burst | N/A (discriminative) | 1.2109 ± 0.0025 | 0.8924 ± 0.0002 |
+| Static PC | Exact marginalisation (missing leaves = 1) | 10% Random | -2.63 ± 0.34 (exact) | 1.1862 ± 0.0021 | 0.8944 ± 0.0002 |
+| Static PC | Exact marginalisation (missing leaves = 1) | 30% Random | -5.20 ± 0.27 (exact) | 1.1835 ± 0.0013 | 0.8947 ± 0.0001 |
+| Static PC | Exact marginalisation (missing leaves = 1) | 30% Burst | -4.94 ± 0.32 (exact) | 1.1837 ± 0.0027 | 0.8947 ± 0.0002 |
+| GRU-GBN | Mean imputation (history) | 30% Random | -30.28 ± 0.50 (imputed history) | 1.5973 ± 0.0099 | 0.8549 ± 0.0009 |
+| GRU-GBN | Forward-fill (history) | 30% Random | -7.48 ± 0.19 (imputed history) | 1.5339 ± 0.0134 | 0.8609 ± 0.0012 |
+| Gaussian Naive Bayes | Mean imputation | 30% Random | -48.93 ± 0.00 (imputed input) | 1.3694 ± 0.0014 | 0.8785 ± 0.0001 |
+| Standard GRU | Forward-fill | 30% Burst | N/A (discriminative) | 1.2313 ± 0.0052 | 0.8908 ± 0.0005 |
 | Unconditional (training) predictor | None needed (uses no features) | Any (identical in every regime) | N/A | 1.1681 ± 0.0000 | 0.8960 ± 0.0000 |
 
 The conclusions hold across seeds:
 
-* The PC has the lowest MAE and highest MREC AUC of the four models at 10/20/30%
-  random and 20/30% burst dropout.
-* At 10% burst it ties the mean-imputed GRU within one standard deviation (MAE
-  1.1853 ± 0.0024 vs. 1.1874 ± 0.0026).
-* On clean data the GRU is slightly better (1.1824 ± 0.0037 vs. 1.1876 ± 0.0028).
-* The PC's target NLL stays between 2.106 and 2.112, below the empirical reference
+* The PC has the lowest MAE and highest MREC AUC of the four models in every masked
+  regime (10/20/30% random and burst). The smallest margin is at 10% burst: MAE
+  1.1860 ± 0.0026 vs. 1.1928 ± 0.0036 for the mean-imputed GRU.
+* On clean data the GRU is slightly better (1.1823 ± 0.0037 vs. 1.1876 ± 0.0028).
+* The PC's target NLL stays between 2.106 and 2.123, below the empirical reference
   (2.274), in every regime.
-* The GRU keeps the best RMSE in every regime.
+* The GRU has the best RMSE on clean data, at 10% random and at 10-20% burst dropout;
+  the PC has the best RMSE at 20-30% random and 30% burst dropout.
 * The unconditional median remains best in MAE throughout.
+
+Masking protocol: masks are applied to the raw book before the features are derived
+(see [Masking regimes](#masking-regimes)). An earlier revision masked the derived
+features instead. Because every relative price was measured from the true mid, the
+observed prices still revealed a masked mid-price move (exactly, whenever a deeper
+level was unchanged, which was the case for 89% of the test steps in which the mid
+moved). The tables above use the corrected protocol; the clean results are unchanged.
 
 Caveat: the training file concatenates stocks and days without identifiers. Stock changes
   are detected from price discontinuities, but an overnight gap within the same stock
@@ -138,8 +145,7 @@ expressed in a stationary form:
 * one extra feature, the mid-price log-return since the previous snapshot, carries the
   short-term dynamics (41 features in total).
 
-All features are standardised with training statistics. Masking is applied to these
-features.
+All features are standardised with training statistics.
 
 **Targets.** For horizons `k ∈ {1, 2, 3, 5, 10}` (snapshots), the smoothed relative
 mid-price change:
@@ -153,15 +159,28 @@ one-step training targets, 75% lie within 0.1 bp of zero.
 
 ### Masking regimes
 
-Masks are applied to the test stream only. All models are trained on clean data, and
-every model sees the same mask.
+Masks are drawn over the 40 raw book entries of the test stream, as a feed that lost
+those ticks would see them. All models are trained on clean data, and every model sees
+the same mask.
 
-* **Random dropout:** each feature value is missing independently with probability *p*.
-* **Burst dropout:** a two-state Gilbert-Elliott loss channel per price level (all
-  features of a level drop together; the mid-price return drops with level 1). The
-  stationary loss rate is *p* and the mean burst length is 10 snapshots.
+* **Random dropout:** each book entry is missing independently with probability *p*.
+* **Burst dropout:** a two-state Gilbert-Elliott loss channel per price level (the four
+  entries of a level drop together). The stationary loss rate is *p* and the mean burst
+  length is 10 snapshots.
 
 *p* ∈ {10%, 20%, 30%}, plus the clean stream.
+
+The features are then derived from the masked book (`lobpc.data.masked_features`), so
+no input carries information about a missing entry:
+
+* the mid is known only when both best prices arrived;
+* the prices that did arrive are measured from the last known mid of the block, which is
+  stale while a best price is missing;
+* the mid-price return is known only when the mid is known at both snapshots;
+* a received volume is used as is.
+
+A lost best quote therefore also hides the mid return, and more model inputs are
+unknown than book entries are missing (reported as "Inputs unknown").
 
 ### Static probabilistic circuit
 

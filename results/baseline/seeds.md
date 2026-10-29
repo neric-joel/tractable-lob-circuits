@@ -8,72 +8,72 @@ sample and the test masks.
 | Model Architecture | Missing Data Strategy | Masking Level | Exact Marginal Log-Likelihood log P(X_O) | MAE (x 10^-4) | MREC AUC |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | Static PC | Exact marginalisation (missing leaves = 1) | 0% (Clean) | -1.17 ± 0.38 (exact) | 1.1876 ± 0.0028 | 0.8943 ± 0.0002 |
-| Static PC | Exact marginalisation (missing leaves = 1) | 10% Random | -1.84 ± 0.37 (exact) | 1.1860 ± 0.0018 | 0.8944 ± 0.0001 |
-| Static PC | Exact marginalisation (missing leaves = 1) | 30% Random | -3.02 ± 0.32 (exact) | 1.1820 ± 0.0010 | 0.8948 ± 0.0001 |
-| Static PC | Exact marginalisation (missing leaves = 1) | 30% Burst | -2.90 ± 0.36 (exact) | 1.1819 ± 0.0013 | 0.8948 ± 0.0001 |
-| GRU-GBN | Mean imputation (history) | 30% Random | -28.07 ± 0.39 (imputed history) | 1.5560 ± 0.0070 | 0.8585 ± 0.0007 |
-| GRU-GBN | Forward-fill (history) | 30% Random | -3.90 ± 0.18 (imputed history) | 1.4702 ± 0.0086 | 0.8665 ± 0.0009 |
-| Gaussian Naive Bayes | Mean imputation | 30% Random | -48.77 ± 0.00 (imputed input) | 1.3523 ± 0.0007 | 0.8799 ± 0.0001 |
-| Standard GRU | Forward-fill | 30% Burst | N/A (discriminative) | 1.2109 ± 0.0025 | 0.8924 ± 0.0002 |
+| Static PC | Exact marginalisation (missing leaves = 1) | 10% Random | -2.63 ± 0.34 (exact) | 1.1862 ± 0.0021 | 0.8944 ± 0.0002 |
+| Static PC | Exact marginalisation (missing leaves = 1) | 30% Random | -5.20 ± 0.27 (exact) | 1.1835 ± 0.0013 | 0.8947 ± 0.0001 |
+| Static PC | Exact marginalisation (missing leaves = 1) | 30% Burst | -4.94 ± 0.32 (exact) | 1.1837 ± 0.0027 | 0.8947 ± 0.0002 |
+| GRU-GBN | Mean imputation (history) | 30% Random | -30.28 ± 0.50 (imputed history) | 1.5973 ± 0.0099 | 0.8549 ± 0.0009 |
+| GRU-GBN | Forward-fill (history) | 30% Random | -7.48 ± 0.19 (imputed history) | 1.5339 ± 0.0134 | 0.8609 ± 0.0012 |
+| Gaussian Naive Bayes | Mean imputation | 30% Random | -48.93 ± 0.00 (imputed input) | 1.3694 ± 0.0014 | 0.8785 ± 0.0001 |
+| Standard GRU | Forward-fill | 30% Burst | N/A (discriminative) | 1.2313 ± 0.0052 | 0.8908 ± 0.0005 |
 | Unconditional (training) predictor | None needed (uses no features) | Any (identical in every regime) | N/A | 1.1681 ± 0.0000 | 0.8960 ± 0.0000 |
 
 ### All rows
 
-| Model | Missing-data strategy | Masking | Missing rate | log P(X_O) (nats/sample) | Target NLL, 0.1 bp bins (nats/horizon) | MAE (x 10^-4) | MREC AUC | RMSE of E[y] (x 10^-4) |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| Unconditional (training) predictor | - | 0% (Clean) | 0.0% | N/A | 2.2744 ± 0.0000 | **1.1681 ± 0.0000** | **0.8960 ± 0.0000** | 2.4011 ± 0.0000 |
-| Static PC | Exact marginalisation | 0% (Clean) | 0.0% | -1.17 ± 0.38 | **2.1061 ± 0.0136** | 1.1876 ± 0.0028 | 0.8943 ± 0.0002 | 2.3718 ± 0.0084 |
-| Gaussian Naive Bayes | Mean imputation | 0% (Clean) | 0.0% | -53.52 ± 0.00 | 3.3428 ± 0.0000 | 1.4681 ± 0.0000 | 0.8691 ± 0.0000 | 2.5107 ± 0.0000 |
-| Standard GRU | Mean imputation | 0% (Clean) | 0.0% | N/A | 3.4570 ± 0.0036 | 1.1824 ± 0.0037 | 0.8946 ± 0.0003 | **2.2955 ± 0.0036** |
-| GRU-GBN | Mean imputation (history) + exact GBN (current) | 0% (Clean) | 0.0% | -2.08 ± 0.35 | 3.7491 ± 0.0189 | 1.4548 ± 0.0107 | 0.8676 ± 0.0010 | 2.3513 ± 0.0068 |
-| Gaussian Naive Bayes | Forward-fill | 0% (Clean) | 0.0% | -53.52 ± 0.00 | 3.3428 ± 0.0000 | 1.4681 ± 0.0000 | 0.8691 ± 0.0000 | 2.5107 ± 0.0000 |
-| Standard GRU | Forward-fill | 0% (Clean) | 0.0% | N/A | 3.4570 ± 0.0036 | 1.1824 ± 0.0037 | 0.8946 ± 0.0003 | **2.2955 ± 0.0036** |
-| GRU-GBN | Forward-fill (history) + exact GBN (current) | 0% (Clean) | 0.0% | -2.08 ± 0.35 | 3.7491 ± 0.0189 | 1.4548 ± 0.0107 | 0.8676 ± 0.0010 | 2.3513 ± 0.0068 |
-| Unconditional (training) predictor | - | 10% Random | 10.0% | N/A | 2.2744 ± 0.0000 | **1.1681 ± 0.0000** | **0.8960 ± 0.0000** | 2.4011 ± 0.0000 |
-| Static PC | Exact marginalisation | 10% Random | 10.0% | -1.84 ± 0.37 | **2.1077 ± 0.0124** | 1.1860 ± 0.0018 | 0.8944 ± 0.0001 | 2.3746 ± 0.0072 |
-| Gaussian Naive Bayes | Mean imputation | 10% Random | 10.0% | -51.95 ± 0.00 | 3.2569 ± 0.0003 | 1.4306 ± 0.0003 | 0.8726 ± 0.0000 | 2.4941 ± 0.0003 |
-| Standard GRU | Mean imputation | 10% Random | 10.0% | N/A | 3.4709 ± 0.0035 | 1.2013 ± 0.0031 | 0.8932 ± 0.0003 | 2.3345 ± 0.0044 |
-| GRU-GBN | Mean imputation (history) + exact GBN (current) | 10% Random | 10.0% | -13.20 ± 0.17 | 3.7838 ± 0.0131 | 1.4955 ± 0.0108 | 0.8639 ± 0.0010 | 2.3820 ± 0.0078 |
-| Gaussian Naive Bayes | Forward-fill | 10% Random | 10.0% | -53.52 ± 0.00 | 3.3439 ± 0.0004 | 1.4697 ± 0.0002 | 0.8689 ± 0.0000 | 2.5142 ± 0.0005 |
-| Standard GRU | Forward-fill | 10% Random | 10.0% | N/A | 3.4626 ± 0.0035 | 1.1896 ± 0.0035 | 0.8941 ± 0.0003 | **2.3112 ± 0.0041** |
-| GRU-GBN | Forward-fill (history) + exact GBN (current) | 10% Random | 10.0% | -2.67 ± 0.30 | 3.7544 ± 0.0187 | 1.4597 ± 0.0100 | 0.8672 ± 0.0010 | 2.3636 ± 0.0059 |
-| Unconditional (training) predictor | - | 20% Random | 20.0% | N/A | 2.2744 ± 0.0000 | **1.1681 ± 0.0000** | **0.8960 ± 0.0000** | 2.4011 ± 0.0000 |
-| Static PC | Exact marginalisation | 20% Random | 20.0% | -2.46 ± 0.34 | **2.1093 ± 0.0111** | 1.1839 ± 0.0015 | 0.8946 ± 0.0001 | 2.3750 ± 0.0054 |
-| Gaussian Naive Bayes | Mean imputation | 20% Random | 20.0% | -50.38 ± 0.00 | 3.1684 ± 0.0003 | 1.3913 ± 0.0012 | 0.8763 ± 0.0001 | 2.4784 ± 0.0011 |
-| Standard GRU | Mean imputation | 20% Random | 20.0% | N/A | 3.4829 ± 0.0043 | 1.2172 ± 0.0037 | 0.8919 ± 0.0003 | 2.3681 ± 0.0100 |
-| GRU-GBN | Mean imputation (history) + exact GBN (current) | 20% Random | 20.0% | -21.71 ± 0.29 | 3.8177 ± 0.0106 | 1.5287 ± 0.0096 | 0.8609 ± 0.0009 | 2.4125 ± 0.0091 |
-| Gaussian Naive Bayes | Forward-fill | 20% Random | 20.0% | -53.53 ± 0.01 | 3.3446 ± 0.0001 | 1.4718 ± 0.0006 | 0.8688 ± 0.0001 | 2.5189 ± 0.0015 |
-| Standard GRU | Forward-fill | 20% Random | 20.0% | N/A | 3.4684 ± 0.0034 | 1.1970 ± 0.0031 | 0.8935 ± 0.0003 | **2.3275 ± 0.0052** |
-| GRU-GBN | Forward-fill (history) + exact GBN (current) | 20% Random | 20.0% | -3.27 ± 0.25 | 3.7596 ± 0.0185 | 1.4645 ± 0.0088 | 0.8669 ± 0.0009 | 2.3773 ± 0.0052 |
-| Unconditional (training) predictor | - | 30% Random | 30.0% | N/A | 2.2744 ± 0.0000 | **1.1681 ± 0.0000** | **0.8960 ± 0.0000** | 2.4011 ± 0.0000 |
-| Static PC | Exact marginalisation | 30% Random | 30.0% | -3.02 ± 0.32 | **2.1112 ± 0.0099** | 1.1820 ± 0.0010 | 0.8948 ± 0.0001 | 2.3782 ± 0.0038 |
-| Gaussian Naive Bayes | Mean imputation | 30% Random | 30.0% | -48.77 ± 0.00 | 3.0784 ± 0.0008 | 1.3523 ± 0.0007 | 0.8799 ± 0.0001 | 2.4629 ± 0.0022 |
-| Standard GRU | Mean imputation | 30% Random | 30.0% | N/A | 3.4932 ± 0.0036 | 1.2309 ± 0.0024 | 0.8909 ± 0.0002 | 2.3996 ± 0.0097 |
-| GRU-GBN | Mean imputation (history) + exact GBN (current) | 30% Random | 30.0% | -28.07 ± 0.39 | 3.8488 ± 0.0097 | 1.5560 ± 0.0070 | 0.8585 ± 0.0007 | 2.4399 ± 0.0077 |
-| Gaussian Naive Bayes | Forward-fill | 30% Random | 30.0% | -53.53 ± 0.00 | 3.3461 ± 0.0005 | 1.4740 ± 0.0010 | 0.8686 ± 0.0001 | 2.5234 ± 0.0003 |
-| Standard GRU | Forward-fill | 30% Random | 30.0% | N/A | 3.4756 ± 0.0032 | 1.2063 ± 0.0028 | 0.8928 ± 0.0002 | **2.3457 ± 0.0023** |
-| GRU-GBN | Forward-fill (history) + exact GBN (current) | 30% Random | 30.0% | -3.90 ± 0.18 | 3.7663 ± 0.0177 | 1.4702 ± 0.0086 | 0.8665 ± 0.0009 | 2.3903 ± 0.0053 |
-| Unconditional (training) predictor | - | 10% Burst | 10.1% | N/A | 2.2744 ± 0.0000 | **1.1681 ± 0.0000** | **0.8960 ± 0.0000** | 2.4011 ± 0.0000 |
-| Static PC | Exact marginalisation | 10% Burst | 10.1% | -1.78 ± 0.37 | **2.1079 ± 0.0123** | 1.1853 ± 0.0024 | 0.8945 ± 0.0002 | 2.3735 ± 0.0077 |
-| Gaussian Naive Bayes | Mean imputation | 10% Burst | 10.1% | -51.93 ± 0.01 | 3.2541 ± 0.0011 | 1.4234 ± 0.0013 | 0.8732 ± 0.0001 | 2.4868 ± 0.0021 |
-| Standard GRU | Mean imputation | 10% Burst | 10.1% | N/A | 3.4606 ± 0.0029 | 1.1874 ± 0.0026 | 0.8943 ± 0.0002 | **2.3138 ± 0.0005** |
-| GRU-GBN | Mean imputation (history) + exact GBN (current) | 10% Burst | 10.1% | -7.14 ± 0.32 | 3.7830 ± 0.0154 | 1.4851 ± 0.0092 | 0.8649 ± 0.0010 | 2.3848 ± 0.0054 |
-| Gaussian Naive Bayes | Forward-fill | 10% Burst | 10.1% | -53.53 ± 0.02 | 3.3427 ± 0.0003 | 1.4703 ± 0.0012 | 0.8689 ± 0.0001 | 2.5166 ± 0.0017 |
-| Standard GRU | Forward-fill | 10% Burst | 10.1% | N/A | 3.4650 ± 0.0031 | 1.1926 ± 0.0029 | 0.8938 ± 0.0002 | 2.3208 ± 0.0049 |
-| GRU-GBN | Forward-fill (history) + exact GBN (current) | 10% Burst | 10.1% | -2.86 ± 0.28 | 3.7617 ± 0.0176 | 1.4648 ± 0.0105 | 0.8668 ± 0.0010 | 2.3728 ± 0.0060 |
-| Unconditional (training) predictor | - | 20% Burst | 20.0% | N/A | 2.2744 ± 0.0000 | **1.1681 ± 0.0000** | **0.8960 ± 0.0000** | 2.4011 ± 0.0000 |
-| Static PC | Exact marginalisation | 20% Burst | 20.0% | -2.34 ± 0.35 | **2.1094 ± 0.0119** | 1.1835 ± 0.0010 | 0.8947 ± 0.0001 | 2.3749 ± 0.0065 |
-| Gaussian Naive Bayes | Mean imputation | 20% Burst | 20.0% | -50.34 ± 0.01 | 3.1644 ± 0.0004 | 1.3791 ± 0.0014 | 0.8774 ± 0.0001 | 2.4636 ± 0.0016 |
-| Standard GRU | Mean imputation | 20% Burst | 20.0% | N/A | 3.4637 ± 0.0034 | 1.1917 ± 0.0032 | 0.8940 ± 0.0003 | **2.3290 ± 0.0037** |
-| GRU-GBN | Mean imputation (history) + exact GBN (current) | 20% Burst | 20.0% | -11.63 ± 0.11 | 3.8100 ± 0.0117 | 1.5068 ± 0.0062 | 0.8631 ± 0.0007 | 2.4122 ± 0.0017 |
-| Gaussian Naive Bayes | Forward-fill | 20% Burst | 20.0% | -53.55 ± 0.02 | 3.3428 ± 0.0012 | 1.4739 ± 0.0009 | 0.8687 ± 0.0001 | 2.5253 ± 0.0014 |
-| Standard GRU | Forward-fill | 20% Burst | 20.0% | N/A | 3.4742 ± 0.0038 | 1.2045 ± 0.0037 | 0.8929 ± 0.0003 | 2.3467 ± 0.0108 |
-| GRU-GBN | Forward-fill (history) + exact GBN (current) | 20% Burst | 20.0% | -3.53 ± 0.18 | 3.7746 ± 0.0132 | 1.4735 ± 0.0074 | 0.8661 ± 0.0008 | 2.3910 ± 0.0010 |
-| Unconditional (training) predictor | - | 30% Burst | 30.1% | N/A | 2.2744 ± 0.0000 | **1.1681 ± 0.0000** | **0.8960 ± 0.0000** | 2.4011 ± 0.0000 |
-| Static PC | Exact marginalisation | 30% Burst | 30.1% | -2.90 ± 0.36 | **2.1119 ± 0.0107** | 1.1819 ± 0.0013 | 0.8948 ± 0.0001 | 2.3775 ± 0.0062 |
-| Gaussian Naive Bayes | Mean imputation | 30% Burst | 30.1% | -48.74 ± 0.01 | 3.0798 ± 0.0011 | 1.3401 ± 0.0017 | 0.8810 ± 0.0001 | 2.4474 ± 0.0022 |
-| Standard GRU | Mean imputation | 30% Burst | 30.1% | N/A | 3.4670 ± 0.0018 | 1.1962 ± 0.0016 | 0.8936 ± 0.0001 | **2.3494 ± 0.0032** |
-| GRU-GBN | Mean imputation (history) + exact GBN (current) | 30% Burst | 30.1% | -15.57 ± 0.50 | 3.8364 ± 0.0040 | 1.5211 ± 0.0076 | 0.8619 ± 0.0008 | 2.4326 ± 0.0069 |
-| Gaussian Naive Bayes | Forward-fill | 30% Burst | 30.1% | -53.58 ± 0.04 | 3.3474 ± 0.0003 | 1.4778 ± 0.0007 | 0.8683 ± 0.0001 | 2.5309 ± 0.0030 |
-| Standard GRU | Forward-fill | 30% Burst | 30.1% | N/A | 3.4792 ± 0.0031 | 1.2109 ± 0.0025 | 0.8924 ± 0.0002 | 2.3654 ± 0.0090 |
-| GRU-GBN | Forward-fill (history) + exact GBN (current) | 30% Burst | 30.1% | -4.16 ± 0.16 | 3.7844 ± 0.0116 | 1.4807 ± 0.0100 | 0.8656 ± 0.0010 | 2.4052 ± 0.0060 |
+| Model | Missing-data strategy | Masking | Book entries missing | Inputs unknown | log P(X_O) (nats/sample) | Target NLL, 0.1 bp bins (nats/horizon) | MAE (x 10^-4) | MREC AUC | RMSE of E[y] (x 10^-4) |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| Unconditional (training) predictor | - | 0% (Clean) | 0.0% | 0.0% | N/A | 2.2744 ± 0.0000 | **1.1681 ± 0.0000** | **0.8960 ± 0.0000** | 2.4011 ± 0.0000 |
+| Static PC | Exact marginalisation | 0% (Clean) | 0.0% | 0.0% | -1.17 ± 0.38 | **2.1061 ± 0.0136** | 1.1876 ± 0.0028 | 0.8943 ± 0.0002 | 2.3718 ± 0.0084 |
+| Gaussian Naive Bayes | Mean imputation | 0% (Clean) | 0.0% | 0.0% | -53.52 ± 0.00 | 3.3428 ± 0.0000 | 1.4681 ± 0.0000 | 0.8691 ± 0.0000 | 2.5107 ± 0.0000 |
+| Standard GRU | Mean imputation | 0% (Clean) | 0.0% | 0.0% | N/A | 3.4570 ± 0.0036 | 1.1823 ± 0.0037 | 0.8946 ± 0.0003 | **2.2955 ± 0.0036** |
+| GRU-GBN | Mean imputation (history) + exact GBN (current) | 0% (Clean) | 0.0% | 0.0% | -2.08 ± 0.35 | 3.7491 ± 0.0189 | 1.4548 ± 0.0107 | 0.8676 ± 0.0010 | 2.3513 ± 0.0068 |
+| Gaussian Naive Bayes | Forward-fill | 0% (Clean) | 0.0% | 0.0% | -53.52 ± 0.00 | 3.3428 ± 0.0000 | 1.4681 ± 0.0000 | 0.8691 ± 0.0000 | 2.5107 ± 0.0000 |
+| Standard GRU | Forward-fill | 0% (Clean) | 0.0% | 0.0% | N/A | 3.4570 ± 0.0036 | 1.1823 ± 0.0037 | 0.8946 ± 0.0003 | **2.2955 ± 0.0036** |
+| GRU-GBN | Forward-fill (history) + exact GBN (current) | 0% (Clean) | 0.0% | 0.0% | -2.08 ± 0.35 | 3.7491 ± 0.0189 | 1.4548 ± 0.0107 | 0.8676 ± 0.0010 | 2.3513 ± 0.0068 |
+| Unconditional (training) predictor | - | 10% Random | 10.0% | 10.6% | N/A | 2.2744 ± 0.0000 | **1.1681 ± 0.0000** | **0.8960 ± 0.0000** | 2.4011 ± 0.0000 |
+| Static PC | Exact marginalisation | 10% Random | 10.0% | 10.6% | -2.63 ± 0.34 | **2.1126 ± 0.0097** | 1.1862 ± 0.0021 | 0.8944 ± 0.0002 | 2.3756 ± 0.0062 |
+| Gaussian Naive Bayes | Mean imputation | 10% Random | 10.0% | 10.6% | -51.97 ± 0.00 | 3.2611 ± 0.0002 | 1.4361 ± 0.0014 | 0.8722 ± 0.0001 | 2.5099 ± 0.0036 |
+| Standard GRU | Mean imputation | 10% Random | 10.0% | 10.6% | N/A | 3.4755 ± 0.0038 | 1.2070 ± 0.0035 | 0.8927 ± 0.0003 | 2.3501 ± 0.0067 |
+| GRU-GBN | Mean imputation (history) + exact GBN (current) | 10% Random | 10.0% | 10.6% | -14.24 ± 0.15 | 3.7908 ± 0.0136 | 1.5111 ± 0.0094 | 0.8626 ± 0.0009 | 2.4080 ± 0.0051 |
+| Gaussian Naive Bayes | Forward-fill | 10% Random | 10.0% | 10.6% | -53.62 ± 0.00 | 3.3449 ± 0.0003 | 1.4799 ± 0.0010 | 0.8680 ± 0.0001 | 2.5345 ± 0.0015 |
+| Standard GRU | Forward-fill | 10% Random | 10.0% | 10.6% | N/A | 3.4792 ± 0.0026 | 1.2104 ± 0.0023 | 0.8924 ± 0.0002 | **2.3474 ± 0.0101** |
+| GRU-GBN | Forward-fill (history) + exact GBN (current) | 10% Random | 10.0% | 10.6% | -3.96 ± 0.26 | 3.7652 ± 0.0149 | 1.4821 ± 0.0083 | 0.8653 ± 0.0008 | 2.3947 ± 0.0041 |
+| Unconditional (training) predictor | - | 20% Random | 20.0% | 21.0% | N/A | 2.2744 ± 0.0000 | **1.1681 ± 0.0000** | **0.8960 ± 0.0000** | 2.4011 ± 0.0000 |
+| Static PC | Exact marginalisation | 20% Random | 20.0% | 21.0% | -3.96 ± 0.29 | **2.1179 ± 0.0070** | 1.1850 ± 0.0019 | 0.8946 ± 0.0002 | **2.3800 ± 0.0052** |
+| Gaussian Naive Bayes | Mean imputation | 20% Random | 20.0% | 21.0% | -50.44 ± 0.01 | 3.1747 ± 0.0001 | 1.4027 ± 0.0011 | 0.8754 ± 0.0001 | 2.5076 ± 0.0005 |
+| Standard GRU | Mean imputation | 20% Random | 20.0% | 21.0% | N/A | 3.4893 ± 0.0040 | 1.2252 ± 0.0031 | 0.8913 ± 0.0003 | 2.3947 ± 0.0096 |
+| GRU-GBN | Mean imputation (history) + exact GBN (current) | 20% Random | 20.0% | 21.0% | -23.45 ± 0.37 | 3.8287 ± 0.0107 | 1.5564 ± 0.0114 | 0.8585 ± 0.0011 | 2.4562 ± 0.0073 |
+| Gaussian Naive Bayes | Forward-fill | 20% Random | 20.0% | 21.0% | -53.75 ± 0.00 | 3.3455 ± 0.0008 | 1.4915 ± 0.0013 | 0.8671 ± 0.0001 | 2.5581 ± 0.0009 |
+| Standard GRU | Forward-fill | 20% Random | 20.0% | 21.0% | N/A | 3.4949 ± 0.0017 | 1.2303 ± 0.0005 | 0.8908 ± 0.0001 | 2.3904 ± 0.0065 |
+| GRU-GBN | Forward-fill (history) + exact GBN (current) | 20% Random | 20.0% | 21.0% | -5.73 ± 0.19 | 3.7787 ± 0.0127 | 1.5052 ± 0.0109 | 0.8633 ± 0.0010 | 2.4332 ± 0.0082 |
+| Unconditional (training) predictor | - | 30% Random | 30.0% | 31.1% | N/A | 2.2744 ± 0.0000 | **1.1681 ± 0.0000** | **0.8960 ± 0.0000** | 2.4011 ± 0.0000 |
+| Static PC | Exact marginalisation | 30% Random | 30.0% | 31.1% | -5.20 ± 0.27 | **2.1230 ± 0.0052** | 1.1835 ± 0.0013 | 0.8947 ± 0.0001 | **2.3834 ± 0.0038** |
+| Gaussian Naive Bayes | Mean imputation | 30% Random | 30.0% | 31.1% | -48.93 ± 0.00 | 3.0856 ± 0.0005 | 1.3694 ± 0.0014 | 0.8785 ± 0.0001 | 2.5027 ± 0.0018 |
+| Standard GRU | Mean imputation | 30% Random | 30.0% | 31.1% | N/A | 3.5003 ± 0.0052 | 1.2397 ± 0.0043 | 0.8902 ± 0.0004 | 2.4324 ± 0.0123 |
+| GRU-GBN | Mean imputation (history) + exact GBN (current) | 30% Random | 30.0% | 31.1% | -30.28 ± 0.50 | 3.8665 ± 0.0093 | 1.5973 ± 0.0099 | 0.8549 ± 0.0009 | 2.5052 ± 0.0073 |
+| Gaussian Naive Bayes | Forward-fill | 30% Random | 30.0% | 31.1% | -53.95 ± 0.01 | 3.3475 ± 0.0023 | 1.5081 ± 0.0025 | 0.8656 ± 0.0002 | 2.5850 ± 0.0043 |
+| Standard GRU | Forward-fill | 30% Random | 30.0% | 31.1% | N/A | 3.5169 ± 0.0049 | 1.2578 ± 0.0042 | 0.8887 ± 0.0004 | 2.4401 ± 0.0190 |
+| GRU-GBN | Forward-fill (history) + exact GBN (current) | 30% Random | 30.0% | 31.1% | -7.48 ± 0.19 | 3.7978 ± 0.0055 | 1.5339 ± 0.0134 | 0.8609 ± 0.0012 | 2.4798 ± 0.0157 |
+| Unconditional (training) predictor | - | 10% Burst | 10.1% | 10.1% | N/A | 2.2744 ± 0.0000 | **1.1681 ± 0.0000** | **0.8960 ± 0.0000** | 2.4011 ± 0.0000 |
+| Static PC | Exact marginalisation | 10% Burst | 10.1% | 10.1% | -2.67 ± 0.42 | **2.1099 ± 0.0125** | 1.1860 ± 0.0026 | 0.8944 ± 0.0002 | 2.3747 ± 0.0079 |
+| Gaussian Naive Bayes | Mean imputation | 10% Burst | 10.1% | 10.1% | -52.20 ± 0.03 | 3.2558 ± 0.0018 | 1.4460 ± 0.0033 | 0.8712 ± 0.0003 | 2.5218 ± 0.0065 |
+| Standard GRU | Mean imputation | 10% Burst | 10.1% | 10.1% | N/A | 3.4649 ± 0.0038 | 1.1928 ± 0.0036 | 0.8938 ± 0.0003 | **2.3321 ± 0.0056** |
+| GRU-GBN | Mean imputation (history) + exact GBN (current) | 10% Burst | 10.1% | 10.1% | -8.32 ± 0.32 | 3.8033 ± 0.0113 | 1.5267 ± 0.0040 | 0.8613 ± 0.0006 | 2.4503 ± 0.0161 |
+| Gaussian Naive Bayes | Forward-fill | 10% Burst | 10.1% | 10.1% | -53.82 ± 0.03 | 3.3453 ± 0.0015 | 1.4944 ± 0.0031 | 0.8667 ± 0.0003 | 2.5557 ± 0.0062 |
+| Standard GRU | Forward-fill | 10% Burst | 10.1% | 10.1% | N/A | 3.4720 ± 0.0053 | 1.2011 ± 0.0053 | 0.8932 ± 0.0005 | 2.3458 ± 0.0108 |
+| GRU-GBN | Forward-fill (history) + exact GBN (current) | 10% Burst | 10.1% | 10.1% | -3.96 ± 0.28 | 3.7809 ± 0.0135 | 1.5080 ± 0.0039 | 0.8630 ± 0.0005 | 2.4427 ± 0.0177 |
+| Unconditional (training) predictor | - | 20% Burst | 20.0% | 20.1% | N/A | 2.2744 ± 0.0000 | **1.1681 ± 0.0000** | **0.8960 ± 0.0000** | 2.4011 ± 0.0000 |
+| Static PC | Exact marginalisation | 20% Burst | 20.0% | 20.1% | -3.85 ± 0.41 | **2.1130 ± 0.0125** | 1.1849 ± 0.0021 | 0.8946 ± 0.0002 | 2.3785 ± 0.0076 |
+| Gaussian Naive Bayes | Mean imputation | 20% Burst | 20.0% | 20.1% | -50.77 ± 0.05 | 3.1671 ± 0.0013 | 1.4136 ± 0.0018 | 0.8743 ± 0.0001 | 2.5180 ± 0.0040 |
+| Standard GRU | Mean imputation | 20% Burst | 20.0% | 20.1% | N/A | 3.4714 ± 0.0041 | 1.2013 ± 0.0037 | 0.8932 ± 0.0003 | **2.3605 ± 0.0118** |
+| GRU-GBN | Mean imputation (history) + exact GBN (current) | 20% Burst | 20.0% | 20.1% | -13.72 ± 0.11 | 3.8431 ± 0.0055 | 1.5749 ± 0.0047 | 0.8570 ± 0.0005 | 2.5094 ± 0.0143 |
+| Gaussian Naive Bayes | Forward-fill | 20% Burst | 20.0% | 20.1% | -54.07 ± 0.06 | 3.3480 ± 0.0017 | 1.5167 ± 0.0040 | 0.8648 ± 0.0003 | 2.5941 ± 0.0070 |
+| Standard GRU | Forward-fill | 20% Burst | 20.0% | 20.1% | N/A | 3.4876 ± 0.0055 | 1.2207 ± 0.0052 | 0.8916 ± 0.0004 | 2.3946 ± 0.0259 |
+| GRU-GBN | Forward-fill (history) + exact GBN (current) | 20% Burst | 20.0% | 20.1% | -5.54 ± 0.24 | 3.8087 ± 0.0071 | 1.5486 ± 0.0044 | 0.8595 ± 0.0005 | 2.5000 ± 0.0160 |
+| Unconditional (training) predictor | - | 30% Burst | 30.1% | 30.1% | N/A | 2.2744 ± 0.0000 | **1.1681 ± 0.0000** | **0.8960 ± 0.0000** | 2.4011 ± 0.0000 |
+| Static PC | Exact marginalisation | 30% Burst | 30.1% | 30.1% | -4.94 ± 0.32 | **2.1183 ± 0.0113** | 1.1837 ± 0.0027 | 0.8947 ± 0.0002 | **2.3826 ± 0.0079** |
+| Gaussian Naive Bayes | Mean imputation | 30% Burst | 30.1% | 30.1% | -49.32 ± 0.06 | 3.0814 ± 0.0020 | 1.3847 ± 0.0074 | 0.8770 ± 0.0006 | 2.5165 ± 0.0125 |
+| Standard GRU | Mean imputation | 30% Burst | 30.1% | 30.1% | N/A | 3.4758 ± 0.0032 | 1.2075 ± 0.0024 | 0.8927 ± 0.0002 | 2.3854 ± 0.0089 |
+| GRU-GBN | Mean imputation (history) + exact GBN (current) | 30% Burst | 30.1% | 30.1% | -18.79 ± 0.55 | 3.8749 ± 0.0022 | 1.6061 ± 0.0063 | 0.8542 ± 0.0007 | 2.5483 ± 0.0056 |
+| Gaussian Naive Bayes | Forward-fill | 30% Burst | 30.1% | 30.1% | -54.40 ± 0.09 | 3.3542 ± 0.0017 | 1.5439 ± 0.0074 | 0.8623 ± 0.0007 | 2.6358 ± 0.0144 |
+| Standard GRU | Forward-fill | 30% Burst | 30.1% | 30.1% | N/A | 3.4960 ± 0.0059 | 1.2313 ± 0.0052 | 0.8908 ± 0.0005 | 2.4228 ± 0.0206 |
+| GRU-GBN | Forward-fill (history) + exact GBN (current) | 30% Burst | 30.1% | 30.1% | -7.19 ± 0.12 | 3.8295 ± 0.0075 | 1.5823 ± 0.0082 | 0.8565 ± 0.0008 | 2.5488 ± 0.0116 |
