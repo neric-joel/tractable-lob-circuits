@@ -299,4 +299,5 @@ about 8 minutes on one A100.
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+GPL-3.0-or-later, see [LICENSE](LICENSE). Copyright (c) 2026 Neric Joel Arul Joel Paulraj and Sujoy Pronoy Barua.
+The project builds on [cirkit](https://github.com/april-tools/cirkit), which is licensed under GPL-3.0-or-later.
