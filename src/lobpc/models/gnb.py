@@ -16,9 +16,10 @@ from ..metrics import mixture_quantile
 
 
 class NaiveBayesRegressor:
-    def __init__(self, n_bins: int = 10, var_smoothing: float = 1e-3):
+    def __init__(self, n_bins: int = 10, var_smoothing: float = 1e-3, min_std: float = 0.05):
         self.n_bins = n_bins
         self.var_smoothing = var_smoothing
+        self.min_std = min_std  # same predictive-density resolution as the other models
 
     def fit(self, x: np.ndarray, y: np.ndarray) -> "NaiveBayesRegressor":
         self.models_, self.centers_, self.spreads_ = [], [], []
@@ -27,7 +28,7 @@ class NaiveBayesRegressor:
             cls = np.digitize(y[:, h], edges)
             nb = GaussianNB(var_smoothing=self.var_smoothing).fit(x, cls)
             centers = np.array([y[cls == c, h].mean() for c in nb.classes_])
-            spreads = np.array([y[cls == c, h].std() + 1e-3 for c in nb.classes_])
+            spreads = np.array([max(y[cls == c, h].std(), self.min_std) for c in nb.classes_])
             self.models_.append(nb)
             self.centers_.append(centers)
             self.spreads_.append(spreads)

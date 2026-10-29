@@ -37,11 +37,11 @@ DEFAULTS: dict = {
     "regimes": ["clean", "random-10", "random-20", "random-30", "burst-10", "burst-20", "burst-30"],
     "burst": {"mean_length": 10, "group": "level"},
     "strategies": ["mean", "ffill"],
-    "pc": {"window": 1, "region_graph": "random-binary-tree", "num_units": 32,
-           "sum_product_layer": "cp", "std_min": 0.05, "std_max": 2.0, "epochs": 20,
-           "batch_size": 1024, "lr": 0.01, "cond_weight": 1.0, "patience": 3,
+    "pc": {"window": 1, "region_graph": "chow-liu-tree", "num_units": 32,
+           "sum_product_layer": "cp", "std_min": 0.05, "std_max": 2.0, "y_std_min": 0.01, "epochs": 40,
+           "batch_size": 1024, "lr": 0.01, "cond_weight": 1.0, "patience": 4,
            "max_train": None},
-    "gnb": {"n_bins": 10, "var_smoothing": 0.001},
+    "gnb": {"n_bins": 10, "var_smoothing": 0.001, "min_std": 0.01},
     "rnn": {"window": 10, "hidden": 64, "epochs": 20, "batch_size": 512, "lr": 0.001,
             "patience": 3, "min_std": 0.05},
 }
@@ -156,7 +156,8 @@ def run(cfg: dict) -> list[dict]:
     val_xy = np.concatenate([_flat(x_va, i_va_pc, w_pc), y_va[i_va_pc]], 1)
     pc = StaticPC(w_pc * n_f, n_h, region_graph=pcc["region_graph"], num_units=pcc["num_units"],
                   sum_product_layer=pcc["sum_product_layer"], std_min=pcc["std_min"],
-                  std_max=pcc["std_max"], rg_data=train_xy[:50_000], device=str(device), seed=seed)
+                  std_max=pcc["std_max"], y_std_min=pcc["y_std_min"], rg_data=train_xy[:50_000],
+                  device=str(device), seed=seed)
     n_params = sum(p.numel() for p in pc.circuit.parameters())
     log(f"[pc] variables={pc.num_vars} parameters={n_params}")
     t0 = time.time()

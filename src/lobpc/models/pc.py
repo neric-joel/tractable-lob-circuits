@@ -46,7 +46,8 @@ class StaticPC:
     def __init__(self, num_x: int, num_y: int, *, region_graph: str = "random-binary-tree",
                  num_units: int = 32, num_input_units: int | None = None,
                  sum_product_layer: str = "cp", std_min: float = 0.05, std_max: float = 2.0,
-                 rg_data: np.ndarray | None = None, device: str = "cpu", seed: int = 0):
+                 y_std_min: float | None = None, rg_data: np.ndarray | None = None,
+                 device: str = "cpu", seed: int = 0):
         torch.manual_seed(seed)
         self.num_x, self.num_y = num_x, num_y
         self.num_vars = num_x + num_y
@@ -56,10 +57,14 @@ class StaticPC:
             if rg_data is None:
                 raise ValueError("chow-liu-tree needs rg_data")
             rg_kwargs = {"data": torch.as_tensor(rg_data, dtype=torch.float32)}
+        # Target leaves may use a smaller std floor so that the point mass of zero returns
+        # can be represented sharply.
+        x_leaf = {"name": "gaussian", "args": {"stddev_factory": _stddev_factory(std_min, std_max)}}
+        y_leaf = {"name": "gaussian",
+                  "args": {"stddev_factory": _stddev_factory(y_std_min or std_min, std_max)}}
         symbolic = data_modalities.tabular_data(
             region_graph=region_graph,
-            input_layers={"name": "gaussian",
-                          "args": {"stddev_factory": _stddev_factory(std_min, std_max)}},
+            input_layers=[x_leaf] * num_x + [y_leaf] * num_y,
             num_input_units=num_input_units or num_units,
             sum_product_layer=sum_product_layer,
             num_sum_units=num_units,

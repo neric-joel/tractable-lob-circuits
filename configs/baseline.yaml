@@ -23,11 +23,12 @@ strategies: [mean, ffill]
 
 pc:
   window: 1            # snapshots per sample (flattened); 1 = current book only
-  region_graph: random-binary-tree
+  region_graph: chow-liu-tree   # learned from training data (Gaussian mutual information)
   num_units: 32
   sum_product_layer: cp
-  std_min: 0.05        # leaf std bounds in standardised units
+  std_min: 0.05        # feature-leaf std bounds in standardised units
   std_max: 2.0
+  y_std_min: 0.01      # target-leaf std floor (sharp point mass of zero returns)
   epochs: 40
   batch_size: 1024
   lr: 0.01
@@ -38,6 +39,7 @@ pc:
 gnb:
   n_bins: 10
   var_smoothing: 0.001
+  min_std: 0.01        # floor of the per-bin predictive std, as for the PC target leaves
 
 rnn:
   window: 10           # history length for GRU and GRU-GBN
