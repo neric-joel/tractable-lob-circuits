@@ -43,11 +43,12 @@ def test_experiment_runs_end_to_end(tmp_path):
     models = {r["model"] for r in rows}
     assert models == {"Unconditional (training) predictor", "Static PC", "Gaussian Naive Bayes",
                       "Standard GRU", "GRU-GBN"}
-    # 1 reference row + per regime: 1 PC + 2 strategies x 3 baselines
-    assert len(rows) == 1 + 3 * (1 + 2 * 3)
+    # per regime: reference + PC + 2 strategies x 3 baselines
+    assert len(rows) == 3 * (2 + 2 * 3)
     for r in rows:
         assert np.isfinite(r["mae_x1e4"]) and 0.0 <= r["mrec_auc"] <= 1.0
         assert np.isfinite(r["rmse_x1e4"])
+        assert np.isfinite(r["nll_y"]) and r["nll_y"] > 0
     pc_rows = [r for r in rows if r["model"] == "Static PC"]
     assert all(np.isfinite(r["logp_xo"]) and np.isfinite(r["nll_y"]) for r in pc_rows)
     assert pc_rows[1]["missing_rate"] > 0.15

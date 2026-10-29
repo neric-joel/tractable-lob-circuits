@@ -64,6 +64,20 @@ def test_expected_prediction_matches_quadrature(pc, miss):
     assert logp[0] == pytest.approx(pc.log_prob(x_obs[None], miss[None])[0], abs=1e-5)
 
 
+def test_interval_log_prob_matches_quadrature(pc):
+    x_obs = np.array([0.4, -1.0, 1.5], np.float32)
+    miss = np.array([False, True, False])
+    lj = _joint_on_grid(pc, x_obs, miss, var=3)
+    w = np.exp(lj - lj.max())
+    w /= w.sum()
+    cdf = np.cumsum(w) - 0.5 * w  # midpoint-rule CDF on the grid
+    for y0, delta in [(0.0, 0.5), (1.3, 0.25)]:
+        expected = np.interp(y0 + delta, GRID, cdf) - np.interp(y0 - delta, GRID, cdf)
+        got = pc.interval_log_prob(x_obs[None], miss[None], np.array([[y0]], np.float32),
+                                   np.array([delta]))
+        assert np.exp(got[0, 0]) == pytest.approx(expected, abs=5e-4)
+
+
 def test_conditional_density_integrates_to_one(pc):
     x_obs = np.array([0.4, -1.0, 1.5], np.float32)
     miss = np.array([False, True, False])

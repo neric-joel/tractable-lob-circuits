@@ -12,7 +12,7 @@ import torch
 from scipy.special import logsumexp
 from sklearn.naive_bayes import GaussianNB
 
-from ..metrics import mixture_quantile
+from ..metrics import mixture_interval_logprob, mixture_quantile
 
 
 class NaiveBayesRegressor:
@@ -50,6 +50,17 @@ class NaiveBayesRegressor:
                                             torch.as_tensor(sd).expand_as(w)).numpy())
         return (np.stack(means, 1), np.stack(variances, 1), np.mean(logpx, axis=0),
                 np.stack(medians, 1))
+
+    def interval_log_prob(self, x: np.ndarray, y: np.ndarray, delta: np.ndarray) -> np.ndarray:
+        """Per-horizon log P(|Y_h - y_h| <= delta_h | x), shape (B, H)."""
+        out = []
+        for h, (nb, mu, sd) in enumerate(zip(self.models_, self.centers_, self.spreads_)):
+            w = torch.as_tensor(nb.predict_proba(x))
+            out.append(mixture_interval_logprob(w, torch.as_tensor(mu).expand_as(w),
+                                                torch.as_tensor(sd).expand_as(w),
+                                                torch.as_tensor(y[:, h], dtype=w.dtype),
+                                                float(delta[h])).numpy())
+        return np.stack(out, 1)
 
     def cond_log_prob(self, x: np.ndarray, y: np.ndarray) -> np.ndarray:
         """Sum over horizons of log p(y_h | x) under the class-mixture predictive density."""

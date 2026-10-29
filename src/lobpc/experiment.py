@@ -23,7 +23,8 @@ import yaml
 from .data import (HORIZONS, FeatureScaler, TargetScaler, gather_windows, load_splits,
                    make_features, valid_indices)
 from .masking import impute, make_mask, parse_regimes
-from .metrics import gaussian_nll, mae, rec_auc, rec_eps_max
+from .metrics import (empirical_interval_logprob, gaussian_interval_logprob,
+                      laplace_interval_logprob, mae, rec_auc, rec_eps_max)
 from .models import GRUGBN, GRURegressor, NaiveBayesRegressor, StaticPC, fit_neural
 from .models.neural import WindowBatcher
 from .report import write_reports
@@ -34,6 +35,7 @@ DEFAULTS: dict = {
     "val_fraction": 0.1,
     "features": "relative",
     "point_estimate": "median",
+    "nll_resolution": 1e-5,
     "regimes": ["clean", "random-10", "random-20", "random-30", "burst-10", "burst-20", "burst-30"],
     "burst": {"mean_length": 10, "group": "level"},
     "strategies": ["mean", "ffill"],
@@ -146,6 +148,7 @@ def run(cfg: dict) -> list[dict]:
     eps_max = rec_eps_max(train.y[i_tr_pc])
     log(f"eval samples={len(i_te)}  REC eps_max (x1e-4)=" + np.array2string(eps_max * 1e4, precision=2))
     n_h = len(HORIZONS)
+    delta = cfg["nll_resolution"] / ts.std_  # interval half-width per horizon (standardised)
     timings: dict = {}
 
     # ------------------------------------------------------------ static PC
@@ -154,9 +157,11 @@ def run(cfg: dict) -> list[dict]:
         i_tr_pc = np.sort(np.random.default_rng(seed).choice(i_tr_pc, pcc["max_train"], replace=False))
     train_xy = np.concatenate([_flat(x_tr, i_tr_pc, w_pc), y_tr[i_tr_pc]], 1)
     val_xy = np.concatenate([_flat(x_va, i_va_pc, w_pc), y_va[i_va_pc]], 1)
+    rg_rows = np.random.default_rng(seed).choice(len(train_xy), min(50_000, len(train_xy)),
+                                                 replace=False)  # structure-learning sample
     pc = StaticPC(w_pc * n_f, n_h, region_graph=pcc["region_graph"], num_units=pcc["num_units"],
                   sum_product_layer=pcc["sum_product_layer"], std_min=pcc["std_min"],
-                  std_max=pcc["std_max"], y_std_min=pcc["y_std_min"], rg_data=train_xy[:50_000],
+                  std_max=pcc["std_max"], y_std_min=pcc["y_std_min"], rg_data=train_xy[rg_rows],
                   device=str(device), seed=seed)
     n_params = sum(p.numel() for p in pc.circuit.parameters())
     log(f"[pc] variables={pc.num_vars} parameters={n_params}")
@@ -181,6 +186,14 @@ def run(cfg: dict) -> list[dict]:
     fit_neural(gru, tr_b, va_b, epochs=rc["epochs"], batch_size=rc["batch_size"], lr=rc["lr"],
                patience=rc["patience"], name=f"gru-{gru.loss_name}", log=log)
     timings["gru_train_s"] = time.time() - t0
+    gru_mean = gru  # network giving the expected prediction E[y | x]
+    if use_median:
+        gru_mean = GRURegressor(n_f, n_h, hidden=rc["hidden"], loss="mse").to(device)
+        t0 = time.time()
+        fit_neural(gru_mean, tr_b, va_b, epochs=rc["epochs"], batch_size=rc["batch_size"],
+                   lr=rc["lr"], patience=rc["patience"], name="gru-mse", log=log)
+        timings["gru_mse_train_s"] = time.time() - t0
+        torch.save(gru_mean.state_dict(), out / "gru_mse.pt")
     gbn = GRUGBN(n_f, n_h, hidden=rc["hidden"], min_std=rc["min_std"]).to(device)
     t0 = time.time()
     fit_neural(gbn, tr_b, va_b, epochs=rc["epochs"], batch_size=rc["batch_size"], lr=rc["lr"],
@@ -189,10 +202,11 @@ def run(cfg: dict) -> list[dict]:
     torch.save(gru.state_dict(), out / "gru.pt")
     torch.save(gbn.state_dict(), out / "gru_gbn.pt")
     gru.eval()
+    gru_mean.eval()
     gbn.eval()
     with torch.no_grad():  # residual scale for the point forecaster's predictive density
         res = np.concatenate([(gru(w) - y).cpu().numpy() for w, y in va_b.batches(8192, shuffle=False)])
-    gru_scale = np.abs(res).mean(0) if use_median else (res ** 2).mean(0)
+    gru_scale = np.abs(res).mean(0) if use_median else np.sqrt((res ** 2).mean(0))
 
     # ------------------------------------------------------- prediction wrappers
     def neural_predict(x_stream, x_cur, mask_stream, model_kind, idx):
@@ -203,8 +217,9 @@ def run(cfg: dict) -> list[dict]:
             t = torch.as_tensor(idx[s:s + 8192], device=device)
             win = x_dev[t[:, None] + offs]
             with torch.no_grad():
-                if model_kind == "gru":
-                    means.append(gru(win).cpu().numpy())
+                if model_kind in ("gru", "gru_mean"):
+                    net = gru if model_kind == "gru" else gru_mean
+                    means.append(net(win).cpu().numpy())
                 else:
                     cur = torch.as_tensor(x_cur[idx[s:s + 8192]], device=device)
                     miss = torch.as_tensor(mask_stream[idx[s:s + 8192]], device=device)
@@ -212,7 +227,7 @@ def run(cfg: dict) -> list[dict]:
                     means.append(m.cpu().numpy())
                     variances.append(v.cpu().numpy())
                     lps.append(lp.cpu().numpy())
-        if model_kind == "gru":
+        if model_kind in ("gru", "gru_mean"):
             return np.concatenate(means), None, None
         return np.concatenate(means), np.concatenate(variances), np.concatenate(lps)
 
@@ -221,41 +236,48 @@ def run(cfg: dict) -> list[dict]:
         t0 = time.time()
         m, _, lpx, med = pc.predict(xw, mw)
         lat = (time.time() - t0) / len(xw) * 1e6
-        lcy = pc.cond_log_prob(xw, mw, y)
-        return {"point": med if use_median else m, "mean": m, "nll": -lcy.mean() / n_h,
+        nll = -pc.interval_log_prob(xw, mw, y, delta).mean()
+        return {"point": med if use_median else m, "mean": m, "nll": nll,
                 "logp": lpx, "n_obs": (~mw).sum(1), "latency_us": lat}
 
     def predict_gnb(x_imp, idx, y):
         xg = _flat(x_imp, idx, w_pc)
         m, _, lpx, med = gnb.predict(xg)
         return {"point": med if use_median else m, "mean": m,
-                "nll": -gnb.cond_log_prob(xg, y).mean() / n_h,
+                "nll": -gnb.interval_log_prob(xg, y, delta).mean(),
                 "logp": lpx, "n_obs": np.full(len(xg), xg.shape[1])}
 
     def predict_gru(x_imp, idx, y):
         m, _, _ = neural_predict(x_imp, None, None, "gru", idx)
+        mean = m if gru_mean is gru else neural_predict(x_imp, None, None, "gru_mean", idx)[0]
         if use_median:  # Laplace predictive with the validation residual scale
-            nll = np.mean(np.log(2 * gru_scale) + np.abs(y - m) / gru_scale)
+            nll = -laplace_interval_logprob(y, m, gru_scale, delta).mean()
         else:
-            nll = gaussian_nll(y, m, np.broadcast_to(gru_scale, m.shape)).mean()
-        return {"point": m, "mean": m, "nll": nll}
+            nll = -gaussian_interval_logprob(y, m, gru_scale, delta).mean()
+        return {"point": m, "mean": mean, "nll": nll}
 
     def predict_gbn(x_imp, x_cur, mask, idx, y):
         m, v, lpx = neural_predict(x_imp, x_cur, mask, "gbn", idx)
-        return {"point": m, "mean": m, "nll": gaussian_nll(y, m, v).mean(), "logp": lpx,
+        nll = -gaussian_interval_logprob(y, m, np.sqrt(v), delta).mean()
+        return {"point": m, "mean": m, "nll": nll, "logp": lpx,
                 "n_obs": (~mask[idx]).sum(1)}
 
-    def unconditional(n):
-        zero = np.zeros((n, n_h))
+    y_train_std = y_tr[i_tr_pc]
+
+    def unconditional(y):
+        """Constant forecasts and the empirical training distribution of the targets."""
+        zero = np.zeros_like(y)
         median = np.broadcast_to(ts.transform(np.nanmedian(train.y, 0)[None]), zero.shape)
-        return {"point": median if use_median else zero, "mean": zero}
+        lp = np.stack([empirical_interval_logprob(y_train_std[:, k], y[:, k], delta[k])
+                       for k in range(n_h)], 1)
+        return {"point": median if use_median else zero, "mean": zero, "nll": -lp.mean()}
 
     # -------------------------------------------- clean validation (model selection)
     yv_std = y_va[i_va]
     no_miss = np.zeros_like(x_va, dtype=bool)
     val_score = Scorer(ts, val.y[i_va], eps_max)
     val_preds = {
-        "unconditional": unconditional(len(i_va)),
+        "unconditional": unconditional(yv_std),
         "pc": predict_pc(x_va, no_miss, i_va, yv_std),
         "gnb": predict_gnb(x_va, i_va, yv_std),
         "gru": predict_gru(x_va, i_va, yv_std),
@@ -266,14 +288,13 @@ def run(cfg: dict) -> list[dict]:
         sc = val_score(p)
         val_metrics[k] = {m: sc[m] for m in ("mae_x1e4", "mrec_auc", "rmse_x1e4", "nll_y")}
         log(f"[val] {k:>13s}  MAE={sc['mae_x1e4']:.4f}  MREC={sc['mrec_auc']:.4f}  "
-            f"RMSE={sc['rmse_x1e4']:.4f}")
+            f"RMSE={sc['rmse_x1e4']:.4f}  NLL={sc['nll_y']:.4f}")
 
     # ------------------------------------------------------------ evaluation
     rows: list[dict] = []
     y_eval = y_te[i_te]
     score = Scorer(ts, test.y[i_te], eps_max)
-    rows.append({"model": "Unconditional (training) predictor", "strategy": "-", "regime": "clean",
-                 "masking": "0% (Clean)", "missing_rate": 0.0, **score(unconditional(len(i_te)))})
+    reference = score(unconditional(y_eval))  # uses no features, so identical in every regime
     for regime in parse_regimes(cfg["regimes"]):
         mseed = seed * 100_003 + zlib.crc32(regime.name.encode())
         mask = make_mask(regime, len(test), n_f, mseed, cfg["burst"]["mean_length"],
@@ -283,6 +304,8 @@ def run(cfg: dict) -> list[dict]:
         x_cur = x_te.copy()
         x_cur[mask] = np.nan
 
+        rows.append({"model": "Unconditional (training) predictor", "strategy": "-", **meta,
+                     **reference})
         p = predict_pc(x_cur, mask, i_te, y_eval)
         rows.append({"model": "Static PC", "strategy": "Exact marginalisation", **meta, **score(p),
                      "latency_us": p["latency_us"]})

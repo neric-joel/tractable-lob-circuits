@@ -11,7 +11,8 @@ linear in the circuit size:
   responsibility. Every induced tree contains exactly one leaf per variable, so
   p(y_h | x_O) = sum_l r_l N(y_h; mu_l, sigma_l^2) over the leaves l of y_h, giving the
   conditional mean and variance in closed form (one forward and one backward pass).
-* Conditional likelihood log p(y | x_O) = log p(x_O, y) - log p(x_O).
+* Conditional likelihood log p(y | x_O) = log p(x_O, y) - log p(x_O), and per-target
+  interval probabilities P(|Y_k - y_k| <= delta | x_O) from the mixture CDF.
 """
 
 from __future__ import annotations
@@ -28,7 +29,7 @@ from cirkit.symbolic.initializers import NormalInitializer
 from cirkit.symbolic.parameters import Parameter, ScaledSigmoidParameter, TensorParameter
 from cirkit.templates import data_modalities, utils
 
-from ..metrics import mixture_quantile
+from ..metrics import mixture_interval_logprob, mixture_quantile
 
 
 def _stddev_factory(vmin: float, vmax: float):
@@ -124,14 +125,13 @@ class StaticPC:
             out.append(self._evaluate(xf, mf)[0].cpu())
         return torch.cat(out).numpy()
 
-    def predict(self, x: np.ndarray, miss_x: np.ndarray, batch_size: int = 8192):
-        """Exact conditional predictive distribution of each target given the evidence.
+    def _mixtures(self, x: np.ndarray, miss_x: np.ndarray, batch_size: int):
+        """Yield (start, log p(x_O), mixtures) per batch.
 
-        p(y_k | x_O) is the Gaussian mixture over the leaves of y_k weighted by their
-        responsibilities. Returns (mean, var, log p(x_O), median); mean, var and median
-        have shape (B, num_y).
+        ``mixtures[k] = (w, mu, sd)``, each of shape (B, M): the exact marginal predictive
+        p(y_k | x_O) = sum_m w[:, m] N(mu[:, m], sd[:, m]^2) over the leaves of y_k,
+        weighted by their responsibilities.
         """
-        means, variances, logps, medians = [], [], [], []
         for s in range(0, len(x), batch_size):
             xf, mf = self._full(x[s:s + batch_size], miss_x[s:s + batch_size], None)
             with torch.enable_grad():
@@ -148,21 +148,42 @@ class StaticPC:
                     for f in folds:
                         k = int(var_of_fold[f]) - self.num_x
                         comps[k].append((g[f], mu_all[f], sd_all[f]))  # g[f]: (B, K)
-                m1, m2, med = [], [], []
+                mixtures = []
                 for k in range(self.num_y):
-                    w = torch.cat([c[0] for c in comps[k]], dim=1)  # (B, M) responsibilities
-                    mu = torch.cat([c[1] for c in comps[k]]).expand_as(w)
-                    sd = torch.cat([c[2] for c in comps[k]]).expand_as(w)
-                    m1.append((w * mu).sum(1))
-                    m2.append((w * (sd ** 2 + mu ** 2)).sum(1))
-                    med.append(mixture_quantile(w, mu, sd, 0.5))
-                m1, m2 = torch.stack(m1, 1), torch.stack(m2, 1)
+                    w = torch.cat([c[0] for c in comps[k]], dim=1)
+                    mixtures.append((w, torch.cat([c[1] for c in comps[k]]).expand_as(w),
+                                     torch.cat([c[2] for c in comps[k]]).expand_as(w)))
+            yield s, logp.detach(), mixtures
+
+    def predict(self, x: np.ndarray, miss_x: np.ndarray, batch_size: int = 8192):
+        """Exact conditional predictive distribution of each target given the evidence.
+
+        Returns (mean, var, log p(x_O), median); mean, var and median have shape
+        (B, num_y).
+        """
+        means, variances, logps, medians = [], [], [], []
+        for _, logp, mixtures in self._mixtures(x, miss_x, batch_size):
+            with torch.no_grad():
+                m1 = torch.stack([(w * mu).sum(1) for w, mu, _ in mixtures], 1)
+                m2 = torch.stack([(w * (sd ** 2 + mu ** 2)).sum(1) for w, mu, sd in mixtures], 1)
+                med = torch.stack([mixture_quantile(w, mu, sd, 0.5) for w, mu, sd in mixtures], 1)
             means.append(m1.cpu())
             variances.append((m2 - m1 ** 2).clamp_min(1e-8).cpu())
-            medians.append(torch.stack(med, 1).cpu())
-            logps.append(logp.detach().cpu())
+            medians.append(med.cpu())
+            logps.append(logp.cpu())
         return (torch.cat(means).numpy(), torch.cat(variances).numpy(),
                 torch.cat(logps).numpy(), torch.cat(medians).numpy())
+
+    def interval_log_prob(self, x: np.ndarray, miss_x: np.ndarray, y: np.ndarray,
+                          delta: np.ndarray, batch_size: int = 8192) -> np.ndarray:
+        """Exact per-target log P(|Y_k - y_k| <= delta_k | x_O), shape (B, num_y)."""
+        out = []
+        for s, _, mixtures in self._mixtures(x, miss_x, batch_size):
+            yt = torch.as_tensor(y[s:s + batch_size], dtype=torch.float32, device=self.device)
+            with torch.no_grad():
+                out.append(torch.stack([mixture_interval_logprob(w, mu, sd, yt[:, k], float(delta[k]))
+                                        for k, (w, mu, sd) in enumerate(mixtures)], 1).cpu())
+        return torch.cat(out).numpy()
 
     def cond_log_prob(self, x: np.ndarray, miss_x: np.ndarray, y: np.ndarray,
                       batch_size: int = 8192) -> np.ndarray:

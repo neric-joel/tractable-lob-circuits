@@ -14,7 +14,7 @@ MAIN_COLS = [
     ("Masking", "masking"),
     ("Missing rate", "missing_rate"),
     ("log P(X_O) (nats/sample)", "logp_xo"),
-    ("Target NLL (nats/horizon)", "nll_y"),
+    ("Target NLL, 0.1 bp bins (nats/horizon)", "nll_y"),
     ("MAE (x 10^-4)", "mae_x1e4"),
     ("MREC AUC", "mrec_auc"),
     ("RMSE of E[y] (x 10^-4)", "rmse_x1e4"),
@@ -76,6 +76,8 @@ def write_reports(rows: list[dict], out: Path) -> None:
     md = ["## Baseline comparison", "", markdown_table(rows), "",
           "Bold marks the best MAE / MREC AUC within each masking regime. MAE and MREC score",
           "each model's point forecast (the predictive median unless configured otherwise);",
-          "RMSE scores the expected prediction E[y | evidence].", "",
+          "RMSE scores the expected prediction E[y | evidence]. Target NLL is -log P(|Y - y| <= 0.1 bp)",
+          "per horizon under each model's predictive distribution (empirical training",
+          "distribution for the unconditional predictor).", "",
           "## MAE per horizon (x 10^-4)", "", horizon_table(rows), ""]
     (out / "results.md").write_text("\n".join(md))

@@ -12,6 +12,10 @@ features: relative
 # the standard GRU is then trained with an L1 loss) or 'mean'.
 point_estimate: median
 
+# Target NLL is scored per horizon as -log P(|Y - y| <= nll_resolution): an interval
+# probability, comparable across models despite the point mass of zero returns.
+nll_resolution: 1.0e-5   # 0.1 bp
+
 # Synthetic feature-masking regimes applied to the test stream (shared by all models).
 regimes: [clean, random-10, random-20, random-30, burst-10, burst-20, burst-30]
 burst:
