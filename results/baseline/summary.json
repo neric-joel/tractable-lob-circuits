@@ -1,0 +1,35 @@
+{
+  "run": {
+    "config": "configs/baseline.yaml",
+    "hardware": "1x NVIDIA A100-SXM4-80GB (Slurm, 8 CPU cores, 64 GB)",
+    "eval_samples": 139302,
+    "pc_parameters": 78752,
+    "train_seconds": {"static_pc": 328.1, "naive_bayes": 0.5, "gru": 6.9, "gru_gbn": 30.0},
+    "static_pc_latency_us_per_sample": 9.1
+  },
+  "targets": {
+    "horizons": [1, 2, 3, 5, 10],
+    "train_std_x1e4": [2.517, 2.721, 2.983, 3.489, 4.634],
+    "train_share_abs_below_0.1bp": [0.753, 0.596, 0.481, 0.333, 0.172],
+    "rec_eps_max_x1e4": [8.73, 9.42, 10.16, 11.23, 13.74]
+  },
+  "validation_clean": {
+    "unconditional": {"mae_x1e4": 0.9459, "mrec_auc": 0.9148, "rmse_x1e4": 1.8248},
+    "static_pc": {"mae_x1e4": 0.9464, "mrec_auc": 0.9148, "rmse_x1e4": 1.7862, "nll_y": -1.7843},
+    "gaussian_naive_bayes": {"mae_x1e4": 1.0148, "mrec_auc": 0.9080, "rmse_x1e4": 1.8526, "nll_y": 0.5977},
+    "standard_gru": {"mae_x1e4": 0.9300, "mrec_auc": 0.9160, "rmse_x1e4": 1.7628, "nll_y": 0.3977},
+    "gru_gbn": {"mae_x1e4": 1.1446, "mrec_auc": 0.8944, "rmse_x1e4": 1.7722, "nll_y": 0.7599}
+  },
+  "model_selection": {
+    "criterion": "validation MAE (clean), then RMSE",
+    "static_pc_candidates": {
+      "random-binary-tree, 32 units": {"mae_x1e4": 0.9557, "rmse_x1e4": 1.8095},
+      "random-binary-tree, 32 units, cond_weight 5": {"mae_x1e4": 0.9596, "rmse_x1e4": 1.8095},
+      "random-binary-tree, 32 units, window 5": {"mae_x1e4": 0.9561, "rmse_x1e4": 1.8143},
+      "chow-liu-tree, 32 units": {"mae_x1e4": 0.9556, "rmse_x1e4": 1.7807},
+      "chow-liu-tree, 32 units, window 5, cond_weight 5": {"mae_x1e4": 0.9538, "rmse_x1e4": 1.8113},
+      "chow-liu-tree, 32 units, target std floor 0.01 (selected)": {"mae_x1e4": 0.9464, "rmse_x1e4": 1.7862},
+      "chow-liu-tree, 64 units, target std floor 0.01": {"mae_x1e4": 0.9500, "rmse_x1e4": 1.7812}
+    }
+  }
+}
