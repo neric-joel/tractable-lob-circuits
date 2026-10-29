@@ -15,64 +15,79 @@ This repository contains the **baseline milestone** of the project:
   [cirkit](https://github.com/april-tools/cirkit), over the 10-level FI-2010 book and
   the mid-price forecast targets;
 * exact marginal likelihoods `log P(X_O)` and exact predictive distributions
-  `p(ΔP_{t+k} | X_O)` (mean, variance, median, likelihood) under missing features;
+  `p(ΔP_{t+k} | X_O)` (mean, variance, median, interval probabilities) under missing
+  features;
 * a synthetic masking simulator (random and burst dropout);
 * three baselines: GRU-GBN (a neural-PGM), Gaussian naive Bayes, and a standard GRU
   regressor, each paired with mean imputation and forward filling;
-* an evaluation pipeline reporting MAE, MREC AUC, RMSE and likelihoods per masking
-  regime.
+* an evaluation pipeline reporting likelihoods, MAE, MREC AUC and RMSE per masking
+  regime, with an unconditional reference in every regime.
 
 ## Results
 
-The models are trained on clean FI-2010 days 1-7 and tested on days 8-10 (139,302
-snapshots) with features removed by the masking simulator. Forecasts cover five
-horizons, and returns are in units of 10⁻⁴ (basis points). The full table, including
-per-horizon errors, is in [`results/baseline/results.md`](results/baseline/results.md),
-and the run summary in [`results/baseline/summary.json`](results/baseline/summary.json).
+The models are trained on clean FI-2010 days 1-7 and tested on 139,302 evaluation
+samples from days 8-10, with features removed by the masking simulator. Forecasts cover
+five horizons, and returns are in units of 10⁻⁴ (basis points). The full table,
+including every imputation strategy and per-horizon errors, is in
+[`results/baseline/results.md`](results/baseline/results.md); the run summary and the
+validation-based model selection are in
+[`results/baseline/summary.json`](results/baseline/summary.json).
 
-| Model | Missing data | Masking | log P(X_O) | Target NLL | MAE (×10⁻⁴) | MREC AUC |
-| :--- | :--- | :--- | ---: | ---: | ---: | ---: |
-| Unconditional (training median) | - | 0% | N/A | N/A | **1.1681** | **0.8960** |
-| Static PC | exact marginalisation | 0% | -4.83 | **-1.815** | 1.1845 | 0.8945 |
-| Standard GRU | - | 0% | N/A | 0.659 | 1.1841 | 0.8945 |
-| GRU-GBN | - | 0% | -1.47 | 0.986 | 1.4888 | 0.8641 |
-| Gaussian naive Bayes | - | 0% | -53.52 | 0.141 | 1.4681 | 0.8691 |
-| Static PC | exact marginalisation | 10% random | -5.07 | **-1.814** | **1.1831** | **0.8946** |
-| Static PC | exact marginalisation | 30% random | -5.40 | **-1.812** | **1.1804** | **0.8949** |
-| Standard GRU | forward fill | 30% random | N/A | 0.680 | 1.2108 | 0.8924 |
-| Standard GRU | mean imputation | 30% random | N/A | 0.697 | 1.2334 | 0.8906 |
-| GRU-GBN | forward fill (history) | 30% random | -3.63 | 1.004 | 1.5083 | 0.8626 |
-| GRU-GBN | mean imputation (history) | 30% random | -27.86 | 1.104 | 1.5815 | 0.8562 |
-| Gaussian naive Bayes | mean imputation | 30% random | -48.77 | -0.164 | 1.3517 | 0.8800 |
-| Static PC | exact marginalisation | 30% burst | -5.28 | **-1.812** | **1.1797** | **0.8950** |
-| Standard GRU | mean imputation | 30% burst | N/A | 0.667 | 1.1956 | 0.8936 |
-| GRU-GBN | forward fill (history) | 30% burst | -3.98 | 1.019 | 1.5226 | 0.8614 |
-| Gaussian naive Bayes | mean imputation | 30% burst | -48.74 | -0.162 | 1.3417 | 0.8808 |
+| Model | Missing data | Masking | log P(X_O) | Target NLL | MAE | MREC AUC | RMSE of E[y] |
+| :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: |
+| Unconditional (training distribution) | - | any | N/A | 2.274 | **1.1681** | **0.8960** | 2.401 |
+| Static PC | exact marginalisation | 0% | -0.97 | **2.099** | 1.1868 | 0.8944 | 2.373 |
+| Static PC | exact marginalisation | 30% random | -2.85 | **2.106** | 1.1809 | 0.8949 | 2.379 |
+| Static PC | exact marginalisation | 30% burst | -2.71 | **2.106** | 1.1806 | 0.8949 | 2.378 |
+| Standard GRU | - | 0% | N/A | 3.461 | 1.1864 | 0.8943 | **2.298** |
+| Standard GRU | mean imputation | 30% random | N/A | 3.496 | 1.2329 | 0.8907 | 2.389 |
+| Standard GRU | forward fill | 30% random | N/A | 3.479 | 1.2095 | 0.8925 | **2.344** |
+| Standard GRU | mean imputation | 30% burst | N/A | 3.468 | 1.1959 | 0.8936 | **2.346** |
+| GRU-GBN | - | 0% | -2.43 | 3.765 | 1.4540 | 0.8678 | 2.354 |
+| GRU-GBN | mean imputation (history) | 30% random | -27.62 | 3.843 | 1.5537 | 0.8587 | 2.445 |
+| GRU-GBN | forward fill (history) | 30% random | -4.04 | 3.781 | 1.4690 | 0.8666 | 2.394 |
+| Gaussian naive Bayes | - | 0% | -53.52 | 3.343 | 1.4681 | 0.8691 | 2.511 |
+| Gaussian naive Bayes | mean imputation | 30% random | -48.77 | 3.078 | 1.3517 | 0.8800 | 2.463 |
+
+Bold marks the best value of each metric within a masking level. Lower is better for
+NLL, MAE and RMSE; higher is better for MREC AUC.
 
 Findings:
 
-* **Robustness.** With features missing, the static PC has the lowest MAE and the
-  highest MREC AUC of all models in every regime (10-30%, random and burst). Its errors
-  stay flat from 0% to 30% missingness (MAE 1.1845 → 1.1804), because missing
-  features are integrated out exactly. Imputation-based models degrade instead: with
-  mean imputation at 30% random dropout, GRU MAE rises 4.2% and GRU-GBN MAE 6.2%.
-* **Likelihoods.** `log P(X_O)` is computed exactly in a single pass. The GRU-GBN's
-  likelihood of the observed features collapses from -1.5 to -27.9 nats once its
-  history is mean-imputed, the "degraded" behaviour imputation produces. The PC has by
-  far the best target NLL (-1.81 nats per horizon vs. +0.66 for the next best neural
-  model), because its mixture predictive represents the point mass of unchanged
-  mid-prices.
-* **Point accuracy on clean data.** Short-horizon FI-2010 returns are hard to forecast
-  in absolute error: about three quarters of the one-step returns are zero, and on clean
-  test data no model beats the unconditional median in MAE. In RMSE of the expected
-  prediction, the GRU (2.337) and the PC (2.363) both improve on the unconditional mean
-  (2.401). A single static snapshot limits the PC here; the temporal models of the next
-  milestone address that.
-* **Speed.** The PC answers marginal and predictive queries in about 9 µs per snapshot
-  (batched, A100), well below the sub-millisecond target.
+* **Calibrated predictive distribution.** The PC is the only model whose predictive
+  distribution beats the empirical training distribution of the returns (target NLL
+  2.10 vs. 2.27), and it does so in every regime. The Gaussian and Laplace predictives
+  of the neural baselines (3.4-3.8) and naive Bayes (3.1-3.3) are worse than that
+  reference. They cannot represent the point mass of unchanged mid-prices.
+* **Robustness to missing features.** Missing features are integrated out exactly, so
+  the PC barely changes from 0% to 30% missingness: NLL 2.099 → 2.106, RMSE +0.2%.
+  Imputation-based models degrade more. At 30% random dropout, RMSE rises 4.0% (GRU)
+  and 3.8% (GRU-GBN) with mean imputation, and 2.0% and 1.7% with forward filling.
+  The GRU-GBN's likelihood of the observed features drops from -2.4 to -27.6 nats once
+  its history is mean-imputed.
+* **Point accuracy.** The GRU, which sees ten snapshots, gives the most accurate
+  expected prediction in every regime (RMSE 2.30 clean). The single-snapshot PC
+  improves on the unconditional mean (2.37 vs. 2.40) but not on the GRU. In absolute
+  error, no model beats the unconditional median in any regime: about three quarters
+  of one-step returns are zero, and the PC's median forecasts are close to, but
+  slightly worse than, that constant. The PC's MAE shrinking toward 1.168 as features
+  disappear reflects that, not better accuracy. Temporal circuits, the next milestone,
+  target this gap.
+* **Speed.** The PC answers marginal and predictive queries in about 7 µs per snapshot
+  (batched, A100).
 
-Model selection used the validation split (the last 10% of training days) only; the
-candidates and their validation scores are listed in `summary.json`.
+Model selection (region graph, input window, training weight, circuit size, leaf
+floors) used the validation split only.
+
+Caveats:
+
+* Each masking regime uses one mask draw, and there are no confidence intervals yet.
+  MAE differences around 0.001 are within noise.
+* The training file concatenates stocks and days without identifiers. Stock changes
+  are detected from price discontinuities, but an overnight gap within the same stock
+  smaller than 2% cannot be detected. This affects at most ten targets per missed
+  boundary, a negligible fraction of the 229k training snapshots. The single-day test
+  files split exactly into their five stocks.
 
 ## Method
 
@@ -82,9 +97,8 @@ candidates and their validation scores are listed in `summary.json`.
 version with decimal-precision normalisation. Training data is days 1-7 (the anchored
 `CF_7` split, with the last 10% held out for validation); testing is days 8-10.
 
-The files concatenate five stocks per day without identifiers. The stream is therefore
-split into single-stock blocks at mid-price discontinuities, and neither targets nor
-input windows ever cross a block boundary.
+The stream is split into single-stock blocks at mid-price discontinuities, and neither
+targets nor input windows cross a block boundary.
 
 **Features.** The dataset is reduced to the 10-level book: ask/bid price and volume at
 each level. Because the five stocks trade at very different price levels, raw prices
@@ -111,8 +125,8 @@ one-step training targets, 75% lie within 0.1 bp of zero.
 
 ### Masking regimes
 
-Masks are applied to the test stream only. All models are trained on clean data and
-see the same mask.
+Masks are applied to the test stream only. All models are trained on clean data, and
+every model sees the same mask.
 
 * **Random dropout:** each feature value is missing independently with probability *p*.
 * **Burst dropout:** a two-state Gilbert-Elliott loss channel per price level (all
@@ -125,10 +139,10 @@ see the same mask.
 
 `lobpc.models.StaticPC` builds a cirkit circuit over `(x, y)`:
 
-* a Chow-Liu-tree region graph learned from the training data;
-* CP sum-product layers with 32 units;
+* a Chow-Liu-tree region graph learned from a random sample of the training data;
+* CP sum-product layers with 64 units;
 * univariate Gaussian leaves, with standard deviations bounded in [0.05, 2] for
-  features and [0.01, 2] for targets (sharp enough for the point mass of zero returns).
+  features and [0.01, 2] for targets.
 
 Training maximises `log p(x, y) + λ log p(y | x)` with Adam; both terms are exact.
 Because the circuit is smooth and decomposable:
@@ -144,7 +158,7 @@ Because the circuit is smooth and decomposable:
   ```
 
   One forward and one backward pass give the conditional mean and variance in closed
-  form. The conditional median comes from bisection on this exact mixture CDF.
+  form. The median and interval probabilities come from this exact mixture CDF.
 * **Conditional likelihood:** `log p(y | x_O) = log P(X_O, y) - log P(X_O)`.
 
 `tests/test_pc_exact.py` checks all of these against brute-force numerical
@@ -156,36 +170,34 @@ integration.
 | :--- | :--- |
 | **GRU-GBN** | A GRU over the previous 9 snapshots generates a Gaussian Bayesian network over the current snapshot and the targets (linear-Gaussian CPDs). Missing current features are marginalised in closed form; the history is imputed (mean or forward fill). |
 | **Gaussian naive Bayes** | Targets discretised into quantile bins (classes); the predictive density is the class-posterior mixture of per-bin Gaussians. Inputs are imputed. |
-| **Standard GRU** | Discriminative GRU regressor over a 10-snapshot window, trained with an L1 loss (conditional median). Inputs are imputed. |
+| **Standard GRU** | Discriminative GRU regressors over a 10-snapshot window: one trained with an L1 loss gives the median forecast (Laplace predictive), one trained with MSE gives the expected prediction. Inputs are imputed. |
+| **Unconditional** | Ignores the features: training median and mean as forecasts, and the empirical training distribution as the predictive distribution. |
 
 ### Metrics
 
+* **Target NLL:** `-log P(|Y - y| <= 0.1 bp)` per horizon, under each model's predictive
+  distribution. An interval probability rather than a density value is comparable
+  across models even though many returns are exactly zero.
 * **MAE (× 10⁻⁴)** of each model's point forecast, averaged over horizons. The point
-  forecast is the predictive median, the Bayes-optimal choice under absolute error. It
-  is exact for the PC and naive Bayes; it equals the mean for the Gaussian GRU-GBN; the
-  standard GRU predicts it directly.
+  forecast is the predictive median, the Bayes-optimal choice under absolute error.
 * **MREC AUC:** area under the Regression Error Characteristic curve on
   `[0, ε_max]`, normalised to [0, 1] and averaged over horizons. `ε_max` is the 99th
-  percentile of `|y|` on the training set. Higher is better.
+  percentile of `|y|` on the training set.
 * **RMSE of E[y]:** root mean squared error of the expected prediction.
 * **log P(X_O):** log-likelihood of the observed features (nats/sample). It is exact for
   the PC. For naive Bayes it is computed on the imputed input; for GRU-GBN it covers the
   current snapshot given the (imputed) history.
-* **Target NLL:** negative log-likelihood of the realised targets, in nats per horizon
-  (standardised units). The mixture predictives (PC and naive Bayes) share a 0.01 std
-  floor on their target components; the GRU-GBN floor is 0.05, well below its fitted
-  predictive standard deviations.
 
 ## Repository layout
 
 ```
-configs/baseline.yaml      experiment configuration
+configs/baseline.yaml      experiment configuration (the reported run)
 slurm/baseline.sbatch      batch script for a GPU node
 src/lobpc/
   data.py                  FI-2010 loading, 10-level reduction, features, targets, windows
   download.py              fetches the four FI-2010 files used here
   masking.py               random / burst masks, mean and forward-fill imputation
-  metrics.py               MAE, REC curve, MREC AUC, Gaussian NLL, mixture quantiles
+  metrics.py               MAE, REC / MREC AUC, interval log-probabilities, mixture quantiles
   models/pc.py             static PC and its exact queries
   models/gnb.py            Gaussian naive Bayes regressor
   models/neural.py         GRU regressor and GRU-GBN
@@ -205,7 +217,7 @@ python -m lobpc.experiment --config configs/baseline.yaml --data-dir data/raw --
 ```
 
 Config entries can be overridden from the command line, e.g.
-`--set pc.num_units=64 rnn.epochs=10`.
+`--set pc.num_units=32 rnn.epochs=10`.
 
 On a Slurm cluster:
 
