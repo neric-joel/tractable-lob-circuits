@@ -71,7 +71,7 @@ training returns, for the WFLoss robustness study.
 | WEin with Cholesky 2D Gaussian leaves, bounded l_norm weights for WFLoss | met | EM keeps G lower-triangular with diag > 0 (tested); WFLoss weights follow the guide's equation (tested) |
 | Ablation WFLoss vs. MSE on outliers | done; effect small | clean-data MSE 3.5904 ± 0.0012 vs 3.5931 ± 0.0012; outlier-window MSE 12.142 vs 12.149; median AE 0.101 vs 0.104 bps. With 1% injected bad ticks: median AE −13%, MAE −1%, y^k MAE +3% |
 | LLRS detects volatile windows | partly | AUROC 0.68 for the worst 10% of forecasts and 0.65 for outlier windows (clean); falls to 0.60 / 0.56 at 50% random dropout; no test forecast reaches LLRS >= 1 |
-| Beat DeepLOB and GRU on Macro-F1 and test log-likelihood across 0-50% dropout | **not met** | DeepLOB/GRU: 0.87 clean, 0.32-0.44 at 50% random. The DSPN classifier stays at 0.38 ± 0.02 in every regime. It beats mean-imputed DeepLOB and GRU only at 40-50% random dropout and never beats forward fill. Its log P(c\|x) (−1.07) beats the baselines' only from 30-40% random dropout on |
+| Beat DeepLOB and GRU on Macro-F1 and test log-likelihood across 0-50% dropout | **not met** | DeepLOB/GRU: 0.87 clean, 0.32-0.44 at 50% random. The DSPN classifier stays at 0.38 ± 0.02 in every regime. It beats mean-imputed DeepLOB and GRU only at 50% random dropout and never beats forward fill. Its log P(c\|x) (−1.07) beats every baseline from 30% random dropout on, but not under burst dropout |
 | Sub-millisecond per-tick update at batch 1 | met | p99 311 ± 62 µs (PyTorch eager), 221 ± 65 µs (NumPy) over 10,000 ticks; `torch.compile` unavailable on Sol (no working C++ toolchain) |
 
 What the numbers say:
@@ -85,19 +85,21 @@ What the numbers say:
 * **The DSPN's conditional means are the best imputation for burst dropout.** DeepLOB fed
   DSPN-imputed inputs reaches 0.625 ± 0.007 Macro-F1 at 50% burst dropout, vs 0.586 (mean)
   and 0.599 (forward fill). Its test log P(c|x) and ECE are also the best of the three at
-  every burst rate. Under random dropout, forward fill keeps the higher Macro-F1, while DSPN
-  imputation gives DeepLOB the better log-likelihood up to 20% and the better ECE from 30%.
+  every burst rate. Under random dropout, forward fill keeps the higher Macro-F1. DSPN imputation gives
+  DeepLOB the best log-likelihood up to 20%, and a better ECE than forward fill (but not
+  than mean imputation) at every rate.
 * **The exact likelihood degrades smoothly.** log P(x_O) per observed entry goes from
   −0.40 (clean) to −0.56 (50% random) and −0.55 (50% burst), monotone in the missing rate
   with no collapse.
 * **The PWN's point forecasts are close to the zero forecast.** Mid-price returns at this
-  resolution are mostly unpredictable: the SRNN's MSE is within 0.1% of predicting no
-  change. WFLoss is at best a mild regulariser. It gives a consistently lower median error
+  resolution are mostly unpredictable: the SRNN's validation MSE barely moves after its
+  first epoch, so it learns little beyond the mean. WFLoss is at best a mild regulariser. It gives a consistently lower median error
   and a slightly higher Macro-F1 when its forecasts are thresholded into classes (0.413 vs
   0.380 clean), but nowhere near the discriminative baselines.
-* **Structure learning.** Algorithm 1 picked K = 32 for two seeds and K = 16 for one. Of the
-  18 local-search moves (6 per seed), 13 beat an equally fine-tuned incumbent, but by
-  margins of 0.01-0.04 nats/tick. Merging two features into a naive-Bayes block barely
+* **Structure learning.** Algorithm 1 picked K = 64 for two seeds (the top of the grid and
+  still improving, so a larger K might help) and K = 16 for one. Of the 18 local-search
+  moves (6 per seed), 13 beat an equally fine-tuned incumbent. In the runs inspected, the
+  margins were 0.01-0.05 nats/tick. Merging two features into a naive-Bayes block barely
   matters next to the number of interface nodes.
 
 Earlier runs on this branch (job 1843816, and the `v2`/`v3` runs) found two problems that
