@@ -126,7 +126,7 @@ def write_medium_reports(out_dir: Path, rows, pwn_rows, llrs_rows, summary, log=
               f"floating-point operations per tick; masking regime {lat.get('regime')}.", ""]
     if isinstance(lat.get("torch_compile"), dict) and "error" in lat["torch_compile"]:
         lines += [f"torch.compile was unavailable: {lat['torch_compile']['error']}", ""]
-    (out_dir / "results.md").write_text("\n".join(lines))
+    (out_dir / "results.md").write_text("\n".join(lines), encoding="utf-8")
     try:
         _figures(out_dir, rows, pwn_rows, llrs_rows, summary, regimes, labels)
     except ImportError:
