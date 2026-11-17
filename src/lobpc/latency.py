@@ -51,7 +51,7 @@ class NumpyDSPNStep:
         z = (np.nan_to_num(x) - self.mu) * self.inv_sd
         lp = self.log_norm - 0.5 * z * z
         lp[:, :, miss] = 0.0
-        blk = np.einsum("kcf,kfb->kcb", lp, self.onehot)
+        blk = np.matmul(lp, self.onehot)  # (K, C, F) @ (K, F, Fb)
         e = logsumexp(blk + self.log_mix, axis=1).sum(-1)
         prior = self.log_init if self.post is None else np.log(self.post @ self.trans + 1e-300)
         joint = prior + e

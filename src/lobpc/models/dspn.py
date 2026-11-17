@@ -251,8 +251,9 @@ class TemplateDSPN(nn.Module):
         """Edges of the circuit unrolled over t slices (|C|)."""
         k, c, f = self.n_states, self.n_comp, self.n_features
         n_blocks = sum(len(self.blocks(j)) for j in range(k))
-        slice_edges = k * c * f + n_blocks * c + k * n_blocks  # leaves, NB sums, node products
-        template = k * k + k + slice_edges  # interior sums, products with S_j
+        # leaf -> NB product, NB product -> NB sum, NB sum -> node product, S_j -> node product
+        slice_edges = k * c * f + n_blocks * c + n_blocks + k
+        template = k * k + k + slice_edges  # input interface -> S_j, node product -> O_j
         top = k * (1 + self.n_horizons * self.n_classes)
         return int(t * template + top)
 
@@ -457,13 +458,19 @@ def learn_structure(make_model, train, val, corr: np.ndarray, *, k_grid=(1, 2, 4
         apply_partition(cand, j, proposal, rng)
         cand.fit(train, val, select="loglik", log=log, name=f"dspn-search{it}", **search_fit_kw)
         ll = max(h["val_loglik_per_tick"] for h in cand.history)
-        accepted = ll > best_ll + 1e-4
+        # control: the incumbent structure fine-tuned for the same number of steps, so that a
+        # move is accepted for its structure and not for the extra training it received
+        ctrl = copy.deepcopy(best)
+        ctrl.history = []
+        ctrl.fit(train, val, select="loglik", log=log, name=f"dspn-control{it}", **search_fit_kw)
+        ctrl_ll = max(h["val_loglik_per_tick"] for h in ctrl.history)
+        accepted = ll > ctrl_ll + 1e-4
         sizes = sorted((len(b) for b in proposal), reverse=True)[:4]
         trace["local_search"].append({"iter": it, "node": j, "n_blocks": len(proposal),
                                       "largest_blocks": sizes, "val_loglik_per_tick": ll,
+                                      "control_val_loglik_per_tick": ctrl_ll,
                                       "accepted": bool(accepted)})
         log(f"[structure] local search {it}: node {j} -> {len(proposal)} blocks {sizes}, "
-            f"val {ll:.4f} vs {best_ll:.4f} {'ACCEPT' if accepted else 'reject'}")
-        if accepted:
-            best, best_ll = cand, ll
+            f"val {ll:.4f} vs control {ctrl_ll:.4f} {'ACCEPT' if accepted else 'reject'}")
+        best, best_ll = (cand, ll) if accepted else (ctrl, ctrl_ll)
     return best, trace

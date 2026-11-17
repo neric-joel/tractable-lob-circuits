@@ -111,6 +111,7 @@ def write_medium_reports(out_dir: Path, rows, pwn_rows, llrs_rows, summary, log=
               _table(ds.get("local_search", []), [("iter", "Iter"), ("node", "Node"), ("n_blocks", "Blocks"),
                                                   ("largest_blocks", "Largest blocks"),
                                                   ("val_loglik_per_tick", "val log p(x)/tick"),
+                                                  ("control_val_loglik_per_tick", "control (same steps)"),
                                                   ("accepted", "Accepted")]), ""]
     lines += [f"Invariance conditions on the learned template: {ds.get('invariance')}.",
               f"Unrolled networks complete and decomposable: {ds.get('unrolled_valid')}.",

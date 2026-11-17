@@ -15,7 +15,7 @@ max_train_windows: 150000
 max_val_windows: 20000
 
 dspn:
-  k_grid: [4, 8, 16, 32]     # Algorithm 1: increase K while validation log-likelihood improves
+  k_grid: [8, 16, 32, 64]    # Algorithm 1: increase K while validation log-likelihood improves
   n_comp: 2                  # naive-Bayes components per partition block
   search_iters: 6            # Algorithms 2-3: local-search moves
   std_min: 0.05
@@ -24,11 +24,11 @@ dspn:
   structure_window: 50
   structure_epochs: 4
   search_epochs: 2
-  epochs: 12                 # final hybrid training (generative + weighted label term)
+  epochs: 20                 # final hybrid training (generative + weighted label term)
   batch_size: 256
-  lr: 0.01
-  patience: 3
-  gen_weight: 1.0
+  lr: 0.003
+  patience: 4
+  gen_weight: 0.1            # weight of log p(x)/T against the weighted label log-likelihood
 
 deeplob: {epochs: 12, batch_size: 256, lr: 0.001, patience: 3}
 gru: {hidden: 128, layers: 2, epochs: 12, batch_size: 256, lr: 0.001, patience: 3}
@@ -41,10 +41,11 @@ pwn:
   channels: returns-spread-imbalance
   n_ctx_pc: 6                # context frames modelled by the Whittle PC
   wein: {k: 8, depth: 3, n_reps: 8, epochs: 20, batch_size: 512, step: 0.05, patience: 3,
-         min_var: 1.0e-4, max_var: 25.0}
+         min_var: 1.0e-2, max_var: 25.0}
   srnn: {hidden: 128, layers: 2, dropout: 0.1, epochs: 15, batch_size: 256, lr: 0.002,
          patience: 4, warmup_epochs: 3, rescale: true}
   outlier_sigma: 3.0
   tail_quantile: 0.9
+  inject: {rate: 0.0, scale: 10.0}   # bad ticks injected into the training returns
 
 latency: {ticks: 10000, warmup: 500, try_compile: true, regime: random-30}

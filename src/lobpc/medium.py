@@ -70,7 +70,8 @@ DEFAULTS: dict = {
                                     "step": 0.05, "patience": 3, "min_var": 1e-4, "max_var": 25.0},
             "srnn": {"hidden": 128, "layers": 2, "dropout": 0.1, "epochs": 15, "batch_size": 256,
                      "lr": 0.002, "patience": 4, "warmup_epochs": 3, "rescale": True},
-            "outlier_sigma": 3.0, "tail_quantile": 0.9},
+            "outlier_sigma": 3.0, "tail_quantile": 0.9,
+            "inject": {"rate": 0.0, "scale": 10.0}},
     "latency": {"ticks": 10000, "warmup": 500, "try_compile": True, "regime": "random-30"},
 }
 
@@ -276,8 +277,16 @@ def run(cfg: dict) -> dict:
 
     # ------------------------------------------------------------------ PWN
     t0 = time.time()
-    ch_train, ch_val = _channels(x_train, pw["channels"]), _channels(x_val, pw["channels"])
-    r_train_std, r_val_std = x_train[:, N_LOB], x_val[:, N_LOB]
+    x_pwn = x_train
+    inj = pw.get("inject", {}) or {}
+    if inj.get("rate", 0) > 0:  # corrupt the training feed with bad ticks (robustness study)
+        x_pwn = x_train.copy()
+        bad = rng.random(len(x_pwn)) < inj["rate"]
+        x_pwn[bad, N_LOB] += inj["scale"] * rng.choice([-1.0, 1.0], bad.sum())
+        summary["pwn_injected_ticks"] = int(bad.sum())
+        log(f"[pwn] injected {bad.sum()} bad ticks (+-{inj['scale']} sd) into the training returns")
+    ch_train, ch_val = _channels(x_pwn, pw["channels"]), _channels(x_val, pw["channels"])
+    r_train_std, r_val_std = x_pwn[:, N_LOB], x_val[:, N_LOB]
     layout = WhittleLayout(stft, int(pw["n_ctx_pc"]), n_out)
 
     def gt_pairs(r_std, idx):
@@ -299,7 +308,8 @@ def run(cfg: dict) -> dict:
     train_fc = torch.cat([frame_cwll(wein, layout, c_tr[s:s + 4096], f_tr[s:s + 4096])
                           for s in range(0, len(c_tr), 4096)]).cpu().numpy()
     llrs = LLRS(stft, ty).fit(train_fc)
-    summary["wein"] = {"history": wein.history, "circuit_size": wein.circuit_size(),
+    summary["wein"] = {"history": wein.history, "train_ll_final": wein.mean_log_prob(d_tr),
+                       "val_ll_final": wein.mean_log_prob(d_va), "circuit_size": wein.circuit_size(),
                        "n_vars": layout.n_vars, "seconds": time.time() - t0}
 
     # target of the SRNN: the standardised future returns
