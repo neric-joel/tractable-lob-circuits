@@ -9,6 +9,10 @@ values into the model input. A smooth and decomposable probabilistic circuit (PC
 not need imputation: missing variables are integrated out exactly, in a single pass
 that is linear in the circuit size.
 
+> **Medium milestone (branch `medium-dspn-pwn`):** an unrolled DSPN and a predictive Whittle
+> network, benchmarked against DeepLOB and a GRU under 0-50% dropout. See
+> [`MEDIUM.md`](MEDIUM.md) and [`results/medium/seeds.md`](results/medium/seeds.md).
+
 This repository contains the **baseline milestone** of the project:
 
 * a static, smooth, decomposable PC with Gaussian leaves, built with
