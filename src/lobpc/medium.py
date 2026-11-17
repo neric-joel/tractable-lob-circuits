@@ -62,7 +62,7 @@ DEFAULTS: dict = {
     "dspn": {"k_grid": [4, 8, 16, 32], "n_comp": 2, "search_iters": 6, "std_min": 0.05,
              "std_max": 3.0, "structure_train_windows": 20000, "structure_window": 50,
              "structure_epochs": 4, "search_epochs": 2, "epochs": 12, "batch_size": 256,
-             "lr": 0.01, "patience": 3, "gen_weight": 1.0},
+             "lr": 0.003, "patience": 4, "gen_weight": 1.0},
     "deeplob": {"epochs": 12, "batch_size": 256, "lr": 0.001, "patience": 3},
     "gru": {"hidden": 128, "layers": 2, "epochs": 12, "batch_size": 256, "lr": 0.001, "patience": 3},
     "pwn": {"ty": 16, "tw": 8, "stride": 4, "sigma": 0.4, "channels": "returns-spread-imbalance",

@@ -28,7 +28,7 @@ dspn:
   batch_size: 256
   lr: 0.003
   patience: 4
-  gen_weight: 0.1            # weight of log p(x)/T against the weighted label log-likelihood
+  gen_weight: 1.0            # weight of log p(x)/T against the weighted label log-likelihood
 
 deeplob: {epochs: 12, batch_size: 256, lr: 0.001, patience: 3}
 gru: {hidden: 128, layers: 2, epochs: 12, batch_size: 256, lr: 0.001, patience: 3}
