@@ -22,7 +22,8 @@ dspn:
   std_max: 3.0
   structure_train_windows: 20000
   structure_window: 50
-  structure_epochs: 4
+  structure_epochs: 6         # short fits that score each K and each move
+  structure_lr: 0.01
   search_epochs: 2
   epochs: 20                 # final hybrid training (generative + weighted label term)
   batch_size: 256

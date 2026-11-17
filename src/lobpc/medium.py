@@ -61,7 +61,7 @@ DEFAULTS: dict = {
     "max_val_windows": 20000,
     "dspn": {"k_grid": [4, 8, 16, 32], "n_comp": 2, "search_iters": 6, "std_min": 0.05,
              "std_max": 3.0, "structure_train_windows": 20000, "structure_window": 50,
-             "structure_epochs": 4, "search_epochs": 2, "epochs": 12, "batch_size": 256,
+             "structure_epochs": 6, "search_epochs": 2, "structure_lr": 0.01, "epochs": 12, "batch_size": 256,
              "lr": 0.003, "patience": 4, "gen_weight": 1.0},
     "deeplob": {"epochs": 12, "batch_size": 256, "lr": 0.001, "patience": 3},
     "gru": {"hidden": 128, "layers": 2, "epochs": 12, "batch_size": 256, "lr": 0.001, "patience": 3},
@@ -236,7 +236,8 @@ def run(cfg: dict) -> dict:
     s_va = Batcher(x_val, lab_val, _valid(val, sw, 0), sw, dev, torch.long, 5000, seed)
     corr = np.corrcoef(x_train[rng.choice(len(x_train), min(50000, len(x_train)), replace=False)].T)
     zero_cw = torch.zeros_like(cw_t)  # the structure search scores the generative part only
-    fit_kw = {"epochs": dc["structure_epochs"], "batch_size": dc["batch_size"], "lr": dc["lr"],
+    fit_kw = {"epochs": dc["structure_epochs"], "batch_size": dc["batch_size"],
+              "lr": dc.get("structure_lr", dc["lr"]),
               "patience": 2, "class_weight": zero_cw}
     search_kw = dict(fit_kw, epochs=dc["search_epochs"], patience=1)
     dspn, trace = learn_structure(make_dspn, s_tr, s_va, corr, k_grid=dc["k_grid"],
