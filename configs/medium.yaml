@@ -1,0 +1,50 @@
+# Medium milestone: unrolled DSPN (time domain) + predictive Whittle network (spectral domain)
+# vs. DeepLOB and a 2-layer GRU on FI-2010 (NoAuction, DecPre, train days 1-7, test days 8-10).
+seed: 0
+device: auto
+val_fraction: 0.1
+window: 100                  # context T_x for every model
+label_horizons: [1, 5, 10]   # FI-2010 label columns = 10, 50, 100 events
+regimes: [clean, random-10, random-20, random-30, random-40, random-50,
+          burst-10, burst-20, burst-30, burst-40, burst-50]
+burst:
+  mean_length: 10            # mean burst duration in snapshots (Gilbert-Elliott channel)
+  group: level               # a burst wipes all four entries of a price level
+eval_stride: 4               # score every 4th test window (all models share the indices)
+max_train_windows: 150000
+max_val_windows: 20000
+
+dspn:
+  k_grid: [4, 8, 16, 32]     # Algorithm 1: increase K while validation log-likelihood improves
+  n_comp: 2                  # naive-Bayes components per partition block
+  search_iters: 6            # Algorithms 2-3: local-search moves
+  std_min: 0.05
+  std_max: 3.0
+  structure_train_windows: 20000
+  structure_window: 50
+  structure_epochs: 4
+  search_epochs: 2
+  epochs: 12                 # final hybrid training (generative + weighted label term)
+  batch_size: 256
+  lr: 0.01
+  patience: 3
+  gen_weight: 1.0
+
+deeplob: {epochs: 12, batch_size: 256, lr: 0.001, patience: 3}
+gru: {hidden: 128, layers: 2, epochs: 12, batch_size: 256, lr: 0.001, patience: 3}
+
+pwn:
+  ty: 16                     # forecast horizon T_y in snapshots
+  tw: 8                      # STFT window width
+  stride: 4
+  sigma: 0.4                 # Gaussian window width (fraction of tw/2)
+  channels: returns-spread-imbalance
+  n_ctx_pc: 6                # context frames modelled by the Whittle PC
+  wein: {k: 8, depth: 3, n_reps: 8, epochs: 20, batch_size: 512, step: 0.05, patience: 3,
+         min_var: 1.0e-4, max_var: 25.0}
+  srnn: {hidden: 128, layers: 2, dropout: 0.1, epochs: 15, batch_size: 256, lr: 0.002,
+         patience: 4, warmup_epochs: 3, rescale: true}
+  outlier_sigma: 3.0
+  tail_quantile: 0.9
+
+latency: {ticks: 10000, warmup: 500, try_compile: true, regime: random-30}

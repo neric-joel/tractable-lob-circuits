@@ -101,3 +101,53 @@ def mixture_quantile(w: torch.Tensor, mu: torch.Tensor, sd: torch.Tensor, q: flo
         lo = torch.where(below, mid, lo)
         hi = torch.where(below, hi, mid)
     return 0.5 * (lo + hi)
+
+
+# ------------------------------------------------------------------ classification
+def macro_f1(y_true: np.ndarray, y_pred: np.ndarray, n_classes: int = 3) -> float:
+    """Unweighted mean of the per-class F1 scores (classes absent from both count as 0)."""
+    f1 = []
+    for c in range(n_classes):
+        tp = np.sum((y_pred == c) & (y_true == c))
+        fp = np.sum((y_pred == c) & (y_true != c))
+        fn = np.sum((y_pred != c) & (y_true == c))
+        denom = 2 * tp + fp + fn
+        f1.append(2 * tp / denom if denom else 0.0)
+    return float(np.mean(f1))
+
+
+def brier(y_true: np.ndarray, proba: np.ndarray) -> float:
+    """Multi-class Brier score: mean squared distance between proba and the one-hot label."""
+    onehot = np.eye(proba.shape[-1])[y_true]
+    return float(np.mean(np.sum((proba - onehot) ** 2, axis=-1)))
+
+
+def ece(y_true: np.ndarray, proba: np.ndarray, n_bins: int = 15) -> float:
+    """Top-label expected calibration error with equal-width confidence bins."""
+    conf = proba.max(-1)
+    correct = (proba.argmax(-1) == y_true).astype(float)
+    bins = np.minimum((conf * n_bins).astype(int), n_bins - 1)
+    out = 0.0
+    for b in range(n_bins):
+        m = bins == b
+        if m.any():
+            out += m.mean() * abs(correct[m].mean() - conf[m].mean())
+    return float(out)
+
+
+def class_loglik(y_true: np.ndarray, proba: np.ndarray) -> float:
+    """Mean log P(true class) (the calibrated test log-likelihood of a classifier)."""
+    p = np.take_along_axis(proba, y_true[..., None], -1)[..., 0]
+    return float(np.mean(np.log(np.clip(p, 1e-12, None))))
+
+
+def auroc(score: np.ndarray, positive: np.ndarray) -> float:
+    """Area under the ROC curve via the Mann-Whitney statistic (ties count one half)."""
+    from scipy.stats import rankdata
+
+    pos = positive.astype(bool)
+    n_pos, n_neg = pos.sum(), (~pos).sum()
+    if n_pos == 0 or n_neg == 0:
+        return float("nan")
+    ranks = rankdata(score)
+    return float((ranks[pos].sum() - n_pos * (n_pos + 1) / 2) / (n_pos * n_neg))
