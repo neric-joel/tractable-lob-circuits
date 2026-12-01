@@ -12,6 +12,11 @@ that is linear in the circuit size.
 > **Medium milestone (branch `medium-dspn-pwn`):** an unrolled DSPN and a predictive Whittle
 > network, benchmarked against DeepLOB and a GRU under 0-50% dropout. See
 > [`MEDIUM.md`](MEDIUM.md) and [`results/medium/seeds.md`](results/medium/seeds.md).
+>
+> **Stretch milestone (branch `stretch-online-map-gpu`, built on the medium branch):** online
+> structure learning of the DSPN under intraday regime shifts, two-phase joint MAP completion of
+> missing ticks with a Whittle spectral prior, and a GPU engine benchmarked on 10-50 level books.
+> See [`STRETCH.md`](STRETCH.md) and [`results/stretch/`](results/stretch/).
 
 This repository contains the **baseline milestone** of the project:
 
