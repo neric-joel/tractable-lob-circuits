@@ -1,9 +1,12 @@
-"""Stretch milestone runner: online structure learning, joint MAP completion, GPU scaling.
+"""Stretch milestone runner: online structure learning, joint MAP completion, GPU scaling, and the
+label-aware top networks promised in Check-in 2.
 
 Usage:
     python -m lobpc.stretch online     --config configs/stretch.yaml --data-dir data/raw --out runs/online
     python -m lobpc.stretch completion --config configs/stretch.yaml --data-dir data/raw --out runs/completion
     python -m lobpc.stretch scaling    --config configs/stretch.yaml --data-dir data/raw --out runs/scaling
+    python -m lobpc.stretch labels     --config configs/stretch.yaml --data-dir data/raw --out runs/labels --seed 0
+    python -m lobpc.stretch labels-aggregate runs/labels-s0 runs/labels-s1 runs/labels-s2 --out results/stretch
 
 Each study writes ``<study>.json`` (every number) and ``<study>.md`` (tables) to ``--out``.
 See ``online.py``, ``completion.py`` and ``engine.py`` for the methods.
@@ -52,6 +55,19 @@ DEFAULTS: dict = {
                    "stft": {"tw": 8, "stride": 4, "sigma": 0.4},
                    "wein": {"k": 8, "depth": 4, "n_reps": 8, "epochs": 20, "batch_size": 512,
                             "step": 0.05, "patience": 3, "min_var": 1e-2, "max_var": 25.0}},
+    "labels": {"window": 100, "future_margin": 16, "label_horizons": [1, 5, 10], "eval_stride": 4,
+               "max_train_windows": 150000, "max_val_windows": 20000,
+               "regimes": ["clean", "random-10", "random-20", "random-30", "random-40", "random-50",
+                           "burst-10", "burst-20", "burst-30", "burst-40", "burst-50"],
+               "structure": {"k_grid": [8, 16, 32, 64], "n_comp": 2, "search_iters": 6, "std_min": 0.05,
+                             "std_max": 3.0, "structure_train_windows": 20000, "structure_window": 50,
+                             "structure_epochs": 6, "structure_lr": 0.01, "search_epochs": 2, "batch_size": 256},
+               "fit": {"epochs": 20, "batch_size": 256, "lr": 0.003, "patience": 4, "gen_weight": 1.0},
+               "heads": [{"name": "last slice (medium head)", "kind": "last"},
+                         {"name": "path L=2", "kind": "path", "n_slices": 2},
+                         {"name": "path L=3", "kind": "path", "n_slices": 3},
+                         {"name": "regime R=4", "kind": "regime", "n_regimes": 4}],
+               "latency": {"ticks": 3000, "warmup": 300, "try_compile": True, "regime": "random-30"}},
     "scaling": {"levels": [10, 20, 50], "dspn_k": 32, "dspn_window": 100, "dspn_batch": 1024,
                 "dspn_elems": 8.0e8,
                 "wein_window": 32, "wein_hop": 8, "wein_batch": 1024,
@@ -670,10 +686,226 @@ def write_scaling_report(path: Path, s: dict) -> None:
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+# =================================================================== labels
+def run_labels(cfg: dict) -> dict:
+    """Label-aware top networks vs. the medium milestone's last-slice head (same protocol)."""
+    from .label_heads import make_head, path_top_network_valid, tick_fn
+    from .medium import _labels, _valid, class_metrics, class_weights
+
+    out = Path(cfg["out_dir"])
+    out.mkdir(parents=True, exist_ok=True)
+    log = Logger(out / "log.txt")
+    seed, dev = int(cfg["seed"]), _device(cfg)
+    torch.manual_seed(seed)
+    np.random.seed(seed)
+    lc = cfg["labels"]
+    log(f"[labels] device={dev} torch={torch.__version__} config={json.dumps(cfg)}")
+    t_start = time.time()
+    train, val, test = load_splits(cfg["data_dir"], cfg["val_fraction"], HORIZONS)
+    hcols = [HORIZONS.index(h) for h in lc["label_horizons"]]
+    window, ty = int(lc["window"]), int(lc["future_margin"])
+    f_train = make_features(train.lob, train.seg)
+    scaler = FeatureScaler().fit(f_train)
+    x_train, x_val = scaler.transform(f_train), scaler.transform(make_features(val.lob, val.seg))
+    lab_train, lab_val, lab_test = _labels(train, hcols), _labels(val, hcols), _labels(test, hcols)
+    idx_train, idx_val = _valid(train, window, ty), _valid(val, window, ty)
+    idx_test = _valid(test, window, ty)[::int(lc["eval_stride"])]
+    rng = np.random.default_rng(seed)
+    if lc["max_val_windows"] and len(idx_val) > lc["max_val_windows"]:
+        idx_val = np.sort(rng.choice(idx_val, lc["max_val_windows"], replace=False))
+    cw_t = torch.as_tensor(class_weights(lab_train[idx_train]), dtype=torch.float32, device=dev)
+    n_feat, n_h = x_train.shape[1], len(hcols)
+    summary: dict = {"config": cfg, "data": {"train_windows": int(len(idx_train)), "val_windows": int(len(idx_val)),
+                                             "test_windows": int(len(idx_test))}}
+
+    # shared generative base: Algorithms 1-3 exactly as in the medium run
+    sc = lc["structure"]
+
+    def make_base(k: int) -> TemplateDSPN:
+        m = TemplateDSPN(n_feat, k, sc["n_comp"], n_horizons=0, std_min=sc["std_min"], std_max=sc["std_max"],
+                         seed=seed).to(dev)
+        m.init_from_data(x_train, seed)
+        return m
+
+    sw = int(sc["structure_window"])
+    s_tr = Batcher(x_train, lab_train, _valid(train, sw, 0), sw, dev, torch.long, sc["structure_train_windows"], seed)
+    s_va = Batcher(x_val, lab_val, _valid(val, sw, 0), sw, dev, torch.long, 5000, seed)
+    corr = np.corrcoef(x_train[rng.choice(len(x_train), min(50000, len(x_train)), replace=False)].T)
+    fit_kw = {"epochs": sc["structure_epochs"], "batch_size": sc["batch_size"], "lr": sc["structure_lr"],
+              "patience": 2}
+    t0 = time.time()
+    base, trace = learn_structure(make_base, s_tr, s_va, corr, k_grid=sc["k_grid"], search_iters=sc["search_iters"],
+                                  fit_kw=fit_kw, search_fit_kw=dict(fit_kw, epochs=sc["search_epochs"], patience=1),
+                                  seed=seed, log=log)
+    trace["seconds"] = time.time() - t0
+    trace["k"] = base.n_states
+    summary["structure"] = trace
+    log(f"[labels] base DSPN K={base.n_states} ({trace['seconds']:.0f}s)")
+
+    tr_b = Batcher(x_train, lab_train, idx_train, window, dev, torch.long, lc["max_train_windows"], seed)
+    va_b = Batcher(x_val, lab_val, idx_val, window, dev, torch.long)
+    fc = lc["fit"]
+    models = {}
+    for head in lc["heads"]:
+        name = head["name"]
+        kw = {k: v for k, v in head.items() if k not in ("name", "kind")}
+        torch.manual_seed(seed)
+        m = make_head(head["kind"], copy.deepcopy(base), n_h, seed=seed, **kw)
+        t0 = time.time()
+        m.fit(tr_b, va_b, gen_weight=fc["gen_weight"], class_weight=cw_t, epochs=fc["epochs"],
+              batch_size=head.get("batch_size", fc["batch_size"]), lr=fc["lr"], patience=fc["patience"], log=log,
+              name=name)
+        m.eval()
+        if head["kind"] == "path":
+            valid = bool(path_top_network_valid(m) and check_unrolled(m, 3))
+        else:
+            valid = bool(all(check_template_invariance(*template_graph(m)).values()) and check_unrolled(m, 3))
+        with torch.no_grad():
+            vp = []
+            for w, _ in va_b.batches(1024, shuffle=False):
+                vp.append(m.class_log_prob(m.filter(w, torch.isnan(w))[1]).exp().cpu())
+        vproba = torch.cat(vp).double().numpy()
+        models[name] = m
+        summary.setdefault("heads", {})[name] = {
+            "kind": head["kind"], "params": {k: v for k, v in kw.items()}, "seconds": time.time() - t0,
+            "history": m.history, "valid_circuit": valid, "circuit_size_T": int(m.circuit_size(window)),
+            "n_parameters": int(sum(p.numel() for p in m.parameters())),
+            "val": class_metrics(lab_val[idx_val], vproba)}
+        log(f"[labels] {name}: val Macro-F1 {summary['heads'][name]['val']['macro_f1']:.3f}, valid={valid}, "
+            f"{time.time() - t0:.0f}s")
+
+    # evaluation under the medium milestone's regimes (one shared mask per regime)
+    labels = lab_test[idx_test]
+    it = torch.as_tensor(idx_test, device=dev)
+    offs = torch.arange(-window + 1, 1, device=dev)
+    rows = []
+    for reg in parse_regimes(lc["regimes"]):
+        rseed = seed * 1000 + zlib.crc32(reg.name.encode()) % 1000
+        mask = make_mask(reg, len(test), N_LOB, rseed, cfg["burst"]["mean_length"], cfg["burst"]["group"])
+        xm_t = torch.as_tensor(scaler.transform(masked_features(test.lob, test.seg, mask)), device=dev)
+        for name, m in models.items():
+            probs, lps = [], []
+            with torch.no_grad():
+                for s in range(0, len(it), 512):
+                    w = xm_t[it[s:s + 512, None] + offs]
+                    logp, post = m.filter(w, torch.isnan(w))
+                    probs.append(m.class_log_prob(post).exp().cpu())
+                    lps.append(logp.cpu())
+            r = {"regime": reg.name, "regime_label": reg.label, "head": name,
+                 "logp_per_tick": float(torch.cat(lps).mean()) / window}
+            r.update(class_metrics(labels, torch.cat(probs).double().numpy()))
+            rows.append(r)
+        log(f"[labels] {reg.name}: " + ", ".join(f"{r['head']} F1 {r['macro_f1']:.3f}" for r in rows
+                                                  if r["regime"] == reg.name))
+    summary["rows"] = rows
+
+    # batch-1 per-tick latency of each streaming classifier (one CPU thread)
+    lat = lc["latency"]
+    n_threads = torch.get_num_threads()
+    torch.set_num_threads(1)
+    lreg = parse_regimes([lat["regime"]])[0]
+    mask = make_mask(lreg, len(test), N_LOB, seed + 7, cfg["burst"]["mean_length"], cfg["burst"]["group"])
+    xs = scaler.transform(masked_features(test.lob, test.seg, mask))[: lat["ticks"] + lat["warmup"]]
+    xt = torch.as_tensor(np.nan_to_num(xs), dtype=torch.float32)
+    mt = torch.as_tensor(np.isnan(xs))
+    summary["latency"] = {}
+    for name, m in models.items():
+        mc = copy.deepcopy(m).float().cpu().eval()
+        res = {}
+        for mode in ("eager", "compile"):
+            fn = tick_fn(mc)
+            if mode == "compile":
+                if not lat["try_compile"]:
+                    continue
+                try:
+                    fn = torch.compile(fn, dynamic=False)
+                except Exception as exc:  # pragma: no cover - host dependent
+                    res[mode] = {"error": str(exc)[:160]}
+                    continue
+            try:
+                state, times = None, []
+                with torch.no_grad():
+                    for i in range(len(xt)):
+                        t0 = time.perf_counter_ns()
+                        state, _ = fn(state, xt[i:i + 1], mt[i:i + 1])
+                        times.append(time.perf_counter_ns() - t0)
+                us = np.asarray(times[lat["warmup"]:]) / 1e3
+                res[mode] = {"p50_us": float(np.percentile(us, 50)), "p99_us": float(np.percentile(us, 99))}
+            except Exception as exc:  # compiled first tick has a different state shape on some hosts
+                res[mode] = {"error": f"{type(exc).__name__}: {str(exc)[:160]}"}
+        summary["latency"][name] = res
+        log(f"[labels] latency {name}: {res}")
+    torch.set_num_threads(n_threads)
+    summary["seconds"] = time.time() - t_start
+    (out / "labels.json").write_text(json.dumps(summary, indent=1, default=float), encoding="utf-8")
+    write_labels_report(out / "labels.md", [summary])
+    log(f"[labels] done in {summary['seconds'] / 60:.1f} min")
+    return summary
+
+
+def _ms(vals):
+    v = np.asarray(vals, dtype=float)
+    if len(v) == 1:
+        return f"{v[0]:.3f}"
+    return f"{v.mean():.3f} ± {v.std(ddof=1):.3f}"
+
+
+def write_labels_report(path: Path, runs: list[dict]) -> None:
+    """Mean ± sd over runs (seeds) of Macro-F1, test log P(c | x) and ECE per head and regime."""
+    s0 = runs[0]
+    heads = list(s0["heads"])
+    regs = list(dict.fromkeys(r["regime"] for r in s0["rows"]))
+    labels_of = {r["regime"]: r["regime_label"] for r in s0["rows"]}
+    n = len(runs)
+    lines = [f"# Label-aware top networks vs. the last-slice head ({'mean ± sd over ' + str(n) + ' seeds' if n > 1 else 'one seed'})",
+             "",
+             "Same protocol as the medium milestone: FI-2010 NoAuction/DecPre, train days 1-7, test days 8-10, "
+             f"windows of {s0['config']['labels']['window']} snapshots, every "
+             f"{s0['config']['labels']['eval_stride']}th test window ({s0['data']['test_windows']}), labels at "
+             "10/50/100 events, one shared mask over the raw book per regime. Every head starts from the same "
+             "structure-learned DSPN (K = " + ", ".join(str(r["structure"]["k"]) for r in runs) + ") and gets the "
+             "same hybrid training (generative weight 1 plus the inverse-frequency weighted label term).", "",
+             "## Circuits", "",
+             "| Head | valid circuit | parameters | |C| over T | val Macro-F1 | p50 / p99 tick latency, eager (µs) | "
+             "p50 / p99, torch.compile (µs) |",
+             "| :-- | :-- | --: | --: | --: | --: | --: |"]
+    for h in heads:
+        hh = [r["heads"][h] for r in runs]
+        lat = [r["latency"].get(h, {}) for r in runs]
+
+        def latcell(mode):
+            ok = [l_[mode] for l_ in lat if "p99_us" in l_.get(mode, {})]
+            if not ok:
+                return "n/a"
+            return f"{np.mean([o['p50_us'] for o in ok]):.0f} / {np.mean([o['p99_us'] for o in ok]):.0f}"
+
+        lines.append(f"| {h} | {all(x['valid_circuit'] for x in hh)} | "
+                     f"{int(np.mean([x['n_parameters'] for x in hh])):,} | {int(np.mean([x['circuit_size_T'] for x in hh])):,} | "
+                     f"{_ms([x['val']['macro_f1'] for x in hh])} | {latcell('eager')} | {latcell('compile')} |")
+    for key, title in (("macro_f1", "Macro-F1 (mean over horizons)"), ("class_ll", "Test log P(c | x)"),
+                       ("ece", "ECE"), ("logp_per_tick", "log p(x_O) per tick")):
+        lines += ["", f"## {title}", "", "| Head | " + " | ".join(labels_of[g] for g in regs) + " |",
+                  "| :-- |" + " --: |" * len(regs)]
+        for h in heads:
+            cells = []
+            for g in regs:
+                vals = [r[key] for run in runs for r in run["rows"] if r["head"] == h and r["regime"] == g]
+                cells.append(_ms(vals))
+            lines.append(f"| {h} | " + " | ".join(cells) + " |")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def aggregate_labels(run_dirs: list[str], out: str) -> None:
+    runs = [json.loads((Path(d) / "labels.json").read_text(encoding="utf-8")) for d in run_dirs]
+    Path(out).mkdir(parents=True, exist_ok=True)
+    write_labels_report(Path(out) / "labels.md", runs)
+
+
 # ===================================================================== main
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("study", choices=["online", "completion", "scaling"])
+    ap.add_argument("study", choices=["online", "completion", "scaling", "labels", "labels-aggregate"])
+    ap.add_argument("runs", nargs="*", help="run directories (labels-aggregate only)")
     ap.add_argument("--config", default=None)
     ap.add_argument("--data-dir", default="data/raw")
     ap.add_argument("--out", default=None)
@@ -686,7 +918,11 @@ def main() -> None:
         cfg["seed"] = args.seed
     if args.device:
         cfg["device"] = args.device
-    {"online": run_online, "completion": run_completion, "scaling": run_scaling}[args.study](cfg)
+    if args.study == "labels-aggregate":
+        aggregate_labels(args.runs, args.out or "results/stretch")
+        return
+    {"online": run_online, "completion": run_completion, "scaling": run_scaling,
+     "labels": run_labels}[args.study](cfg)
 
 
 if __name__ == "__main__":

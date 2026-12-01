@@ -72,3 +72,30 @@ def test_scaling_study(data, tmp_path):
     for r in s["rows"]:
         assert r["best_gb_per_s"] > 0 and r["max_rel_err_fp32"] < 1e-3
     assert "GB/s" in (tmp_path / "scaling" / "scaling.md").read_text()
+
+
+def test_labels_study_and_aggregate(data, tmp_path):
+    from lobpc.stretch import aggregate_labels, run_labels
+
+    runs = []
+    for seed in (0, 1):
+        cfg = _cfg(data, tmp_path / f"labels-s{seed}")
+        cfg["seed"] = seed
+        lc = cfg["labels"]
+        lc.update({"window": 12, "future_margin": 2, "eval_stride": 3, "max_train_windows": 300,
+                   "max_val_windows": 80, "regimes": ["clean", "random-30", "burst-30"]})
+        lc["structure"].update({"k_grid": [2, 3], "search_iters": 1, "structure_train_windows": 200,
+                                "structure_window": 8, "structure_epochs": 1, "search_epochs": 1, "batch_size": 64})
+        lc["fit"].update({"epochs": 1, "batch_size": 64})
+        lc["heads"] = [{"name": "last", "kind": "last"}, {"name": "path L=2", "kind": "path", "n_slices": 2},
+                       {"name": "regime R=2", "kind": "regime", "n_regimes": 2}]
+        lc["latency"].update({"ticks": 30, "warmup": 5, "try_compile": False})
+        s = run_labels(cfg)
+        runs.append(tmp_path / f"labels-s{seed}")
+        assert {r["head"] for r in s["rows"]} == {"last", "path L=2", "regime R=2"}
+        assert all(0 <= r["macro_f1"] <= 1 and np.isfinite(r["class_ll"]) for r in s["rows"])
+        assert all(h["valid_circuit"] for h in s["heads"].values())
+        assert s["latency"]["path L=2"]["eager"]["p99_us"] > 0
+    aggregate_labels([str(r) for r in runs], str(tmp_path / "agg"))
+    text = (tmp_path / "agg" / "labels.md").read_text(encoding="utf-8")
+    assert "mean ± sd over 2 seeds" in text and "regime R=2" in text

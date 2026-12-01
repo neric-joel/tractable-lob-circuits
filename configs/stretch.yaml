@@ -2,6 +2,7 @@
 #   online:     online structure learning vs. intraday regime shifts (prequential)
 #   completion: two-phase joint MAP completion of missing ticks (Dong et al., 2023) with a WEin prior
 #   scaling:    GPU execution engine, eager / CUDA graph / torch.compile, 10-50 levels
+#   labels:     label-aware top networks (path over the last L slices, regime mixture)
 seed: 0
 device: auto
 val_fraction: 0.1
@@ -50,6 +51,26 @@ completion:
   stft: {tw: 8, stride: 4, sigma: 0.4}
   wein: {k: 8, depth: 4, n_reps: 8, epochs: 20, batch_size: 512, step: 0.05, patience: 3,
          min_var: 1.0e-2, max_var: 25.0}
+
+labels:                    # label-aware top networks vs. the medium head (medium protocol)
+  window: 100
+  future_margin: 16        # same window ends as the medium run (it kept 16 future ticks for the PWN)
+  label_horizons: [1, 5, 10]
+  eval_stride: 4
+  max_train_windows: 150000
+  max_val_windows: 20000
+  regimes: [clean, random-10, random-20, random-30, random-40, random-50,
+            burst-10, burst-20, burst-30, burst-40, burst-50]
+  structure: {k_grid: [8, 16, 32, 64], n_comp: 2, search_iters: 6, std_min: 0.05, std_max: 3.0,
+              structure_train_windows: 20000, structure_window: 50, structure_epochs: 6,
+              structure_lr: 0.01, search_epochs: 2, batch_size: 256}
+  fit: {epochs: 20, batch_size: 256, lr: 0.003, patience: 4, gen_weight: 1.0}
+  heads:
+    - {name: "last slice (medium head)", kind: last}
+    - {name: "path L=2", kind: path, n_slices: 2}
+    - {name: "path L=3", kind: path, n_slices: 3}
+    - {name: "regime R=4", kind: regime, n_regimes: 4}
+  latency: {ticks: 3000, warmup: 300, try_compile: true, regime: random-30}
 
 scaling:
   levels: [10, 20, 50]     # levels 11-50 are synthetic extensions of the real book
