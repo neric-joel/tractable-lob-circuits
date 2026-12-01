@@ -37,22 +37,24 @@ DEFAULTS: dict = {
              "train_windows": 20000, "val_windows": 3000, "epochs": 8, "search_epochs": 2,
              "batch_size": 256, "lr": 0.01, "patience": 2},
     "online": {"window": 50, "chunk": 20, "regimes": ["clean", "random-30", "burst-30"],
-               "etas": [0.01, 0.05, 0.2], "prior": 0.01, "init_windows": 100,
+               "etas": [0.01, 0.05, 0.1, 0.2, 0.5], "prior": 0.01, "init_windows": 4000,
                "structure": {"k_min": 4, "k_max": 64, "edit_every": 10, "buffer_chunks": 8,
-                             "refine_iters": 3, "prune_flow": 0.002,
+                             "holdout_chunks": 2, "refine_iters": 3, "rho": 0.5, "margin_se": 2.0,
+                             "prune_flow": 0.002,
                              "ph": {"delta": 0.005, "threshold": 0.5, "burn_in": 5}},
                "refit": {"every": 10, "buffer_chunks": 8, "iters": 10},
                "after_switch": 3, "max_chunks": None},
     "completion": {"window": 65, "regimes": ["burst-30", "burst-50", "burst-70", "random-50"],
                    "train_stride": 8, "max_test_windows": 3000, "max_val_windows": 600,
-                   "lambdas": [0.0, 0.25, 1.0, 4.0], "select_regime": "burst-50",
+                   "lambdas": [0.0, 0.25, 1.0, 4.0, 16.0, 64.0], "select_regime": "burst-50",
+                   "anchor_regime": "burst-50",
                    "steps": 150, "lr": 0.05, "batch_size": 512,
                    "stft": {"tw": 8, "stride": 4, "sigma": 0.4},
                    "wein": {"k": 8, "depth": 4, "n_reps": 8, "epochs": 20, "batch_size": 512,
                             "step": 0.05, "patience": 3, "min_var": 1e-2, "max_var": 25.0}},
     "scaling": {"levels": [10, 20, 50], "dspn_k": 32, "dspn_window": 100, "dspn_batch": 1024,
-                "dspn_elems": 2.0e8,
-                "wein_window": 32, "wein_hop": 8, "wein_batch": 256,
+                "dspn_elems": 8.0e8,
+                "wein_window": 32, "wein_hop": 8, "wein_batch": 1024,
                 "wein": {"k": 8, "depth": 5, "n_reps": 8}, "stream_batch": 4096,
                 "reps": 20, "warmup": 5, "try_compile": True, "missing_rate": 0.3,
                 "stft": {"tw": 8, "stride": 4, "sigma": 0.4}},
@@ -122,7 +124,8 @@ def train_dspn(x_train: np.ndarray, seg_train: np.ndarray, x_val: np.ndarray, se
 
 # ===================================================================== online
 def run_online(cfg: dict) -> dict:
-    from .online import OnlineEM, OnlineStructure, WindowedRefit, chunk_conditions, tile_windows
+    from .online import (OnlineEM, OnlineStructure, WindowedRefit, chunk_conditions, e_step, m_step,
+                         tile_windows)
 
     out = Path(cfg["out_dir"])
     out.mkdir(parents=True, exist_ok=True)
@@ -142,15 +145,34 @@ def run_online(cfg: dict) -> dict:
     summary: dict = {"config": cfg, "static": trace}
     corr = np.corrcoef(x_train[np.random.default_rng(seed).choice(len(x_train), 50000)].T)
 
+    # running statistics start from the offline training data, so the first M-step of an online
+    # learner stays close to the offline model (a small sample would refit it from scratch)
+    tr_tiles = tile_windows(train.seg, w)
+    pick = np.sort(np.random.default_rng(seed).choice(len(tr_tiles), min(len(tr_tiles), int(oc["init_windows"])),
+                                                      replace=False))
+    init_stats, _ = e_step(model, _tiled_windows(x_train, tr_tiles[pick], w).to(dev))
+    # control: the offline model after one closed-form M-step on those statistics, never adapted;
+    # it separates the effect of EM (vs. Adam) from the effect of adaptation
+    polished = copy.deepcopy(model)
+    m_step(polished, init_stats, oc["prior"])
     val_starts = tile_windows(val.seg, w)
-    val_win = _tiled_windows(x_val, val_starts, w)
-    init_win = val_win[: int(oc["init_windows"])].to(dev)
+
+    class Frozen:
+        def __init__(self, m):
+            self.model = m
+
+        def update(self, windows):
+            pass
 
     def prequential(learner, windows: torch.Tensor, structure: bool = False) -> dict:
         n_chunks = len(windows) // chunk
         if oc.get("max_chunks"):
             n_chunks = min(n_chunks, int(oc["max_chunks"]))
         ll, ll_obs, secs, ks, alarms = [], [], [], [], []
+        if isinstance(learner, Frozen):
+            learner_kind = "frozen"
+        else:
+            learner_kind = "adaptive"
         for q in range(n_chunks):
             wq = windows[q * chunk:(q + 1) * chunk].to(dev)
             mdl = learner.model if learner is not None else model
@@ -160,7 +182,7 @@ def run_online(cfg: dict) -> dict:
             ll.append(float(lp.mean()) / w)
             ll_obs.append(float(lp.sum()) / max(n_obs, 1.0))
             ks.append(mdl.n_states)
-            if learner is None:
+            if learner is None or learner_kind == "frozen":
                 continue
             t0 = time.time()
             if structure:
@@ -177,16 +199,28 @@ def run_online(cfg: dict) -> dict:
             res["alarms"] = alarms
         return res
 
-    # eta chosen on the validation stream (clean), as a learner would be tuned before deployment
-    eta_val = {}
-    for eta in oc["etas"]:
-        r = prequential(OnlineEM(model, init_win, eta, oc["prior"]), val_win[len(init_win):])
-        eta_val[str(eta)] = float(np.mean(r["ll_per_tick"]))
-        log(f"[online] validation: eta={eta} prequential log p/tick {eta_val[str(eta)]:.4f}")
-    eta = float(max(eta_val, key=eta_val.get))
-    summary["eta_validation"], summary["eta"] = eta_val, eta
-    static_val = prequential(None, val_win[len(init_win):])
-    summary["static_validation_ll_per_tick"] = float(np.mean(static_val["ll_per_tick"]))
+    def masked_windows(stream, reg, salt: str):
+        rseed = seed * 1000 + zlib.crc32((salt + reg.name).encode()) % 1000
+        mask = make_mask(reg, len(stream), N_LOB, rseed, cfg["burst"]["mean_length"], cfg["burst"]["group"])
+        xm = scaler.transform(masked_features(stream.lob, stream.seg, mask))
+        return xm
+
+    # eta chosen per regime on the validation stream masked the same way (validation follows the
+    # training days in time); the static model's validation score shows how much of any gain is
+    # adaptation to the masking itself rather than to the market
+    eta_sel = {}
+    for reg in parse_regimes(oc["regimes"]):
+        vw = _tiled_windows(masked_windows(val, reg, "val-"), val_starts, w)
+        scores = {}
+        for e in oc["etas"]:
+            scores[str(e)] = float(np.mean(prequential(OnlineEM(model, init_stats, float(e), oc["prior"]),
+                                                       vw)["ll_per_tick"]))
+        static_v = float(np.mean(prequential(None, vw)["ll_per_tick"]))
+        best = float(max(scores, key=scores.get))
+        eta_sel[reg.name] = {"scores": scores, "static": static_v, "eta": best}
+        log(f"[online] validation {reg.name}: static {static_v:.4f}; "
+            + ", ".join(f"eta={k} {v:.4f}" for k, v in scores.items()) + f" -> eta={best:g}")
+    summary["eta_selection"] = eta_sel
 
     # market conditions of each test chunk, thresholds from training chunks
     tr_starts = tile_windows(train.seg, w)
@@ -195,31 +229,36 @@ def run_online(cfg: dict) -> dict:
     conds, _ = chunk_conditions(test.lob, test.seg, te_starts, w, chunk, ref, oc["after_switch"])
     summary["condition_thresholds"] = ref
     summary["conditions"] = conds
-    summary["n_test_windows"], summary["n_chunks"] = int(len(te_starts)), int(len(te_starts) // chunk)
+    n_chunks = len(te_starts) // chunk
+    if oc.get("max_chunks"):
+        n_chunks = min(n_chunks, int(oc["max_chunks"]))
+    summary["n_test_windows"], summary["n_chunks"] = int(len(te_starts)), int(n_chunks)
 
     sc = oc["structure"]
     results = {}
     for reg in parse_regimes(oc["regimes"]):
         t0 = time.time()
-        rseed = seed * 1000 + zlib.crc32(reg.name.encode()) % 1000
-        mask = make_mask(reg, len(test), N_LOB, rseed, cfg["burst"]["mean_length"], cfg["burst"]["group"])
-        xm = scaler.transform(masked_features(test.lob, test.seg, mask))
-        win = _tiled_windows(xm, te_starts, w)
+        eta = eta_sel[reg.name]["eta"]
+        win = _tiled_windows(masked_windows(test, reg, ""), te_starts, w)
         learners = {
             "static": (None, False),
-            f"online EM (eta={eta:g})": (OnlineEM(model, init_win, eta, oc["prior"]), False),
-            "online structure": (OnlineStructure(model, init_win, eta=eta, prior=oc["prior"],
+            "static, EM-polished (control)": (Frozen(polished), False),
+            f"online EM (eta={eta:g})": (OnlineEM(model, init_stats, eta, oc["prior"]), False),
+            "online structure": (OnlineStructure(model, init_stats, eta=eta, prior=oc["prior"],
                                                  k_min=sc["k_min"], k_max=sc["k_max"],
                                                  edit_every=sc["edit_every"], buffer_chunks=sc["buffer_chunks"],
-                                                 refine_iters=sc["refine_iters"], prune_flow=sc["prune_flow"],
-                                                 corr=corr, ph=sc["ph"], seed=seed), True),
+                                                 holdout_chunks=sc["holdout_chunks"], refine_iters=sc["refine_iters"],
+                                                 rho=sc["rho"], margin_se=sc["margin_se"],
+                                                 prune_flow=sc["prune_flow"], corr=corr, ph=sc["ph"], seed=seed),
+                                 True),
             "windowed refit": (WindowedRefit(model, oc["refit"]["every"], oc["refit"]["buffer_chunks"],
                                              oc["refit"]["iters"], oc["prior"]), False),
         }
         if reg.kind == "clean":  # step-size sensitivity, clean stream only
             for e2 in oc["etas"]:
                 if float(e2) != eta:
-                    learners[f"online EM (eta={float(e2):g})"] = (OnlineEM(model, init_win, float(e2), oc["prior"]), False)
+                    learners[f"online EM (eta={float(e2):g})"] = (OnlineEM(model, init_stats, float(e2), oc["prior"]),
+                                                                  False)
         res = {}
         for name, (learner, structure) in learners.items():
             t1 = time.time()
@@ -251,9 +290,20 @@ def write_online_report(path: Path, s: dict) -> None:
              f"{s['n_test_windows']} non-overlapping test windows of {s['config']['online']['window']} "
              f"snapshots in {s['n_chunks']} chunks of {s['config']['online']['chunk']}; each chunk is "
              "scored before the learner updates on it.", "",
-             f"Online-EM step size eta = {s['eta']:g}, chosen on the validation stream "
-             f"(prequential log p/tick: {', '.join(f'{k}: {v:.4f}' for k, v in s['eta_validation'].items())}; "
-             f"static {s['static_validation_ll_per_tick']:.4f}).", ""]
+             "Online learners start from the expected statistics of "
+             f"{s['config']['online']['init_windows']} training windows. The online-EM step size eta is chosen per "
+             "regime on the validation stream masked the same way (prequential log p/tick; the static model's "
+             "validation score shows how much of a gain is adaptation to the masking itself):", "",
+             "| Regime | static | " + " | ".join(f"eta={e:g}" for e in s["config"]["online"]["etas"])
+             + " | chosen |",
+             "| :-- | --: |" + " --: |" * (len(s["config"]["online"]["etas"]) + 1)]
+    for reg, es in s["eta_selection"].items():
+        lines.append(f"| {reg} | {es['static']:.4f} | "
+                     + " | ".join(f"{es['scores'][str(e)]:.4f}" for e in s["config"]["online"]["etas"])
+                     + f" | {es['eta']:g} |")
+    lines += ["", "Standard errors are batch means over blocks of 5 chunks (chunk-level gains are serially "
+              "correlated). Log-likelihoods compare learners within a regime only: masked features are "
+              "different variables (relative prices use the last known mid).", ""]
     for reg, res in s["results"].items():
         lines += [f"## {reg}", "",
                   "| Learner | log p(x_O) / tick | gain over static (± se) | median gain | "
@@ -284,9 +334,12 @@ def write_online_report(path: Path, s: dict) -> None:
         st = res.get("online structure", {})
         if st.get("edits") is not None:
             acc = [e for e in st["edits"] if e["accepted"] != "keep"]
+            n_try = sum(1 for e in st["edits"] for t in e["tried"] if t.get("valid"))
             lines += ["", f"Structure: {len(st['edits'])} edit rounds "
                           f"({sum(e['reason'] == 'drift' for e in st['edits'])} triggered by drift alarms), "
-                          f"{len(acc)} edits accepted, K {st['k'][0]} -> {st['k'][-1]}; template valid after "
+                          f"{n_try} candidate edits, {len(acc)} accepted (paired gain > "
+                          f"{s['config']['online']['structure']['margin_se']:g} se on the hold-out against both the "
+                          f"refitted control and the incumbent), K {st['k'][0]} -> {st['k'][-1]}; template valid after "
                           f"all edits: {st.get('final_valid')}. Accepted: "
                           + ("; ".join(f"chunk {e['chunk']}: {e['accepted']}" for e in acc[:12]) or "none")
                           + ("; ..." if len(acc) > 12 else "") + "."]
@@ -315,12 +368,17 @@ def run_completion(cfg: dict) -> dict:
     t_start = time.time()
     train, val, test = load_splits(cfg["data_dir"], cfg["val_fraction"], HORIZONS)
     rng = np.random.default_rng(seed)
-    ok_tr = ~np.isnan(last_known_mid(train.lob, train.seg, None))
+    # training anchors come from a simulated lossy feed (values stay clean), so they are as stale
+    # as the anchors the models meet at test time
+    areg = parse_regimes([cc["anchor_regime"]])[0]
+    tr_amask = make_mask(areg, len(train), N_LOB, seed + 21, cfg["burst"]["mean_length"], cfg["burst"]["group"])
+    va_amask = make_mask(areg, len(val), N_LOB, seed + 22, cfg["burst"]["mean_length"], cfg["burst"]["group"])
+    ok_tr = ~np.isnan(last_known_mid(train.lob, train.seg, tr_amask))
     tr_starts = valid_starts(train.seg, w, ok_tr, int(cc["train_stride"]))
-    book = AnchoredBook(w).fit(train.lob, train.seg, tr_starts)
-    z_tr, _, _ = book.windows(train.lob, train.seg, tr_starts)
-    va_starts = valid_starts(val.seg, w, ~np.isnan(last_known_mid(val.lob, val.seg, None)), w)
-    z_va, _, _ = book.windows(val.lob, val.seg, va_starts)
+    book = AnchoredBook(w).fit(train.lob, train.seg, tr_starts, anchor_mask=tr_amask)
+    z_tr, _, _ = book.windows(train.lob, train.seg, tr_starts, anchor_mask=tr_amask)
+    va_starts = valid_starts(val.seg, w, ~np.isnan(last_known_mid(val.lob, val.seg, va_amask)), w)
+    z_va, _, _ = book.windows(val.lob, val.seg, va_starts, anchor_mask=va_amask)
 
     # DSPN over the anchored book: trained on windows of the completion length
     dc = cfg["dspn"]
@@ -394,25 +452,36 @@ def run_completion(cfg: dict) -> dict:
     vs = vs[~np.isnan(last_known_mid(val.lob, val.seg, vmask)[vs])]
     v_clean, v_obs, v_m = book.windows(val.lob, val.seg, vs, vmask)
     vres = run_methods(v_clean, v_obs, v_m, cc["lambdas"])
-    lam_scores = {}
+    lam_scores, lam_detail = {}, {}
     for lam in cc["lambdas"]:
         key = ("two-phase: phase 1 + 2 (DSPN)" if lam == 0
                else f"two-phase: phase 1 + 2 (DSPN + WEin, lambda={lam:g})")
-        lam_scores[str(lam)] = overall_rmse(vres[key], v_clean, v_m)
+        err = completion_errors(vres[key], v_clean, v_m, book)
+        lam_scores[str(lam)] = err["mid_rmse"]  # the quantity the spectral prior acts on
+        lam_detail[str(lam)] = {"mid_rmse": err["mid_rmse"], "price_rmse": err["price_rmse"],
+                                "volume_rmse": err["volume_rmse"], "rmse_std": overall_rmse(vres[key], v_clean, v_m)}
     lam_best = float(min(lam_scores, key=lam_scores.get))
-    summary["lambda_validation_rmse"], summary["lambda"] = lam_scores, lam_best
-    log(f"[completion] validation RMSE by lambda {lam_scores}; chosen {lam_best:g}")
+    summary["lambda_validation_mid_rmse"], summary["lambda_validation"] = lam_scores, lam_detail
+    summary["lambda"] = lam_best
+    log(f"[completion] validation by lambda {lam_detail}; chosen {lam_best:g}")
     lams = sorted({0.0, lam_best} | ({1.0} if lam_best == 0 else set()))
 
-    rows = []
-    for reg in parse_regimes(cc["regimes"]):
-        t0 = time.time()
+    # one common set of test windows for every regime: those whose anchor exists under all masks
+    regs = parse_regimes(cc["regimes"])
+    masks = {}
+    km = np.ones(len(test), dtype=bool)
+    for reg in regs:
         rseed = seed * 1000 + zlib.crc32(("completion-" + reg.name).encode()) % 1000
-        mask = make_mask(reg, len(test), N_LOB, rseed, cfg["burst"]["mean_length"], cfg["burst"]["group"])
-        km = ~np.isnan(last_known_mid(test.lob, test.seg, mask))
-        st = valid_starts(test.seg, w, km, w)
-        if len(st) > cc["max_test_windows"]:
-            st = np.sort(rng.choice(st, int(cc["max_test_windows"]), replace=False))
+        masks[reg.name] = make_mask(reg, len(test), N_LOB, rseed, cfg["burst"]["mean_length"], cfg["burst"]["group"])
+        km &= ~np.isnan(last_known_mid(test.lob, test.seg, masks[reg.name]))
+    st = valid_starts(test.seg, w, km, w)
+    if len(st) > cc["max_test_windows"]:
+        st = np.sort(rng.choice(st, int(cc["max_test_windows"]), replace=False))
+    summary["n_test_windows"] = int(len(st))
+    rows = []
+    for reg in regs:
+        t0 = time.time()
+        mask = masks[reg.name]
         clean, obs, m = book.windows(test.lob, test.seg, st, mask)
         res = run_methods(clean, obs, m, lams, lam_li=lam_best)
         with torch.no_grad():
@@ -441,14 +510,17 @@ def write_completion_report(path: Path, s: dict) -> None:
              f"Windows of {cc['window']} snapshots; anchored 10-level book (40 variables per slice). "
              f"DSPN with K = {s['dspn']['k']}; WEin over the STFT of the mid-price returns "
              f"({s['wein']['n_vars']} complex coefficients). lambda = {s['lambda']:g} chosen on validation "
-             f"windows under {cc['select_regime']} (overall RMSE in standardised units: "
-             + ", ".join(f"{k}: {v:.4f}" for k, v in s["lambda_validation_rmse"].items()) + ").", "",
-             "Errors on masked entries only. Prices and mid in basis points from the anchor; volumes in "
-             "log1p(v / median) units. Best value per regime in bold.", ""]
+             f"windows under {cc['select_regime']} by mid-price RMSE (bps): "
+             + ", ".join(f"{k}: {v:.3f}" for k, v in s["lambda_validation_mid_rmse"].items()) + ".", "",
+             f"All regimes use the same {s['n_test_windows']} test windows. Training windows use anchors from a "
+             f"simulated {cc['anchor_regime']} feed, so train and test anchors are equally stale. Errors on masked "
+             "entries only: prices and mid in basis points from the anchor, volumes in log1p(v / median) units. "
+             "Best error per regime in bold. The last column is the DSPN log-likelihood of the completed "
+             "window, which the two-phase methods maximise; it is not an accuracy measure.", ""]
     regs = list(dict.fromkeys(r["regime"] for r in s["rows"]))
     cols = [("price_rmse", "price RMSE"), ("price_mae", "price MAE"), ("mid_rmse", "mid RMSE"),
             ("mid_mae", "mid MAE"), ("volume_rmse", "volume RMSE"), ("volume_mae", "volume MAE"),
-            ("dspn_logp_per_tick", "log p_DSPN / tick")]
+            ("dspn_logp_per_tick", "objective: log p_DSPN / tick")]
     for reg in regs:
         rr = [r for r in s["rows"] if r["regime"] == reg]
         lines += [f"## {reg} (missing {100 * rr[0]['missing_rate']:.1f}% of entries, {rr[0]['n_windows']} windows)", "",
@@ -457,7 +529,7 @@ def write_completion_report(path: Path, s: dict) -> None:
         best = {}
         for key, _ in cols:
             vals = [r[key] for r in rr if np.isfinite(r[key])]
-            best[key] = (max(vals) if key == "dspn_logp_per_tick" else min(vals)) if vals else None
+            best[key] = None if key == "dspn_logp_per_tick" or not vals else min(vals)
         for r in rr:
             cells = []
             for key, _ in cols:
@@ -561,6 +633,10 @@ def run_scaling(cfg: dict) -> dict:
 
 
 def write_scaling_report(path: Path, s: dict) -> None:
+    def diff(r, m):
+        v = r.get(m, {}).get("max_abs_diff_vs_eager")
+        return "-" if v is None else f"{v:.1e}"
+
     def rate(r, m):
         v = r.get(m, {})
         return f"{v['gb_per_s']:.3f}" if "gb_per_s" in v else ("n/a" if not v else "failed")
@@ -570,11 +646,11 @@ def write_scaling_report(path: Path, s: dict) -> None:
              "levels above 10 are synthetic (see `engine.py`). Error: largest relative deviation of the "
              "float32 log-likelihood from a float64 evaluation of the same circuit.", "",
              "| Workload | Levels | Features | Batch | eager | CUDA graph | torch.compile | best GB/s | "
-             "max rel. error | peak GPU mem (GB) | notes |",
-             "| :-- | --: | --: | --: | --: | --: | --: | --: | --: | --: | :-- |"]
+             "max rel. error | max abs. diff vs eager (graph / compile) | peak GPU mem (GB) | notes |",
+             "| :-- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | :-- |"]
     for r in s["rows"]:
         if "error" in r and "eager" not in r:
-            lines.append(f"| {r['kind']} | {r['levels']} | {r['features']} | - | - | - | - | - | - | - | {r['error']} |")
+            lines.append(f"| {r['kind']} | {r['levels']} | {r['features']} | - | - | - | - | - | - | - | - | {r['error']} |")
             continue
         note = ""
         if r["kind"] == "WEin spectra":
@@ -586,7 +662,8 @@ def write_scaling_report(path: Path, s: dict) -> None:
             note = f"T = {r['window']}, K = {r['k']}, 30% missing"
         lines.append(f"| {r['kind']} | {r['levels']} | {r['features']} | {r['batch']} | {rate(r, 'eager')} | "
                      f"{rate(r, 'cuda_graph')} | {rate(r, 'compile')} | {r['best_gb_per_s']:.3f} | "
-                     f"{r['max_rel_err_fp32']:.1e} | {r['peak_mem_gb']:.2f} | {note} |")
+                     f"{r['max_rel_err_fp32']:.1e} | {diff(r, 'cuda_graph')} / {diff(r, 'compile')} | "
+                     f"{r['peak_mem_gb']:.2f} | {note} |")
     comp = [r.get("compile", {}).get("error") for r in s["rows"] if r.get("compile", {}).get("error")]
     if comp:
         lines += ["", f"torch.compile failed on this host: `{comp[0][:160]}`"]

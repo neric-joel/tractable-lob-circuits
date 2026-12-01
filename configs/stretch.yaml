@@ -25,11 +25,12 @@ online:
   window: 50               # snapshots per window; windows tile the stream without overlap
   chunk: 20                # windows per prequential chunk (1,000 snapshots)
   regimes: [clean, random-30, burst-30]
-  etas: [0.01, 0.05, 0.2]  # online-EM step sizes; the best on the validation stream is used
+  etas: [0.01, 0.05, 0.1, 0.2, 0.5]  # online-EM step sizes; chosen per regime on the masked validation stream
   prior: 0.01              # Dirichlet pseudo-count, relative to each row's mass
-  init_windows: 100        # validation windows that seed the running statistics
-  structure: {k_min: 4, k_max: 64, edit_every: 10, buffer_chunks: 8, refine_iters: 3,
-              prune_flow: 0.002, ph: {delta: 0.005, threshold: 0.5, burn_in: 5}}
+  init_windows: 4000       # training windows whose expected statistics seed the online learners
+  structure: {k_min: 4, k_max: 64, edit_every: 10, buffer_chunks: 8, holdout_chunks: 2,
+              refine_iters: 3, rho: 0.5, margin_se: 2.0, prune_flow: 0.002,
+              ph: {delta: 0.005, threshold: 0.5, burn_in: 5}}
   refit: {every: 10, buffer_chunks: 8, iters: 10}
   after_switch: 3          # chunks after a stock switch counted as "after stock switch"
   max_chunks: null
@@ -40,8 +41,9 @@ completion:
   train_stride: 8
   max_test_windows: 3000
   max_val_windows: 600
-  lambdas: [0.0, 0.25, 1.0, 4.0]
-  select_regime: burst-50
+  lambdas: [0.0, 0.25, 1.0, 4.0, 16.0, 64.0]
+  select_regime: burst-50  # lambda minimises validation mid-price RMSE under this regime
+  anchor_regime: burst-50  # simulated feed for the training anchors (as stale as at test time)
   steps: 150
   lr: 0.05
   batch_size: 512
@@ -54,10 +56,10 @@ scaling:
   dspn_k: 32
   dspn_window: 100
   dspn_batch: 1024
-  dspn_elems: 2.0e+8       # cap on B*T*K*C*F leaf values held at once
+  dspn_elems: 8.0e+8       # cap on B*T*K*C*F leaf values held at once
   wein_window: 32
   wein_hop: 8
-  wein_batch: 256
+  wein_batch: 1024
   wein: {k: 8, depth: 5, n_reps: 8}
   stream_batch: 4096
   reps: 20

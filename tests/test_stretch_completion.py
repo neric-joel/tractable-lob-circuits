@@ -80,6 +80,10 @@ def test_joint_refine_raises_the_likelihood_and_keeps_observations():
     obs = ~torch.isnan(x)
     assert torch.equal(out[obs], x[obs])
     assert all(p.requires_grad for p in m.parameters())
+    # each window keeps its best iterate, so a huge step size can never end below the start
+    wild = joint_refine(m, x, out, steps=5, lr=50.0)
+    with torch.no_grad():
+        assert (m.log_prob(wild, none) >= m.log_prob(out, none) - 1e-5).all()
 
 
 def test_spectral_prior_is_differentiable_in_the_book():

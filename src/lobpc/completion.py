@@ -69,9 +69,12 @@ class AnchoredBook:
         out[..., VOLUME_COLS] = np.log1p(np.clip(w[..., VOLUME_COLS], 0, None) / self.vol_scale_)
         return out
 
-    def fit(self, lob: np.ndarray, seg: np.ndarray, starts: np.ndarray) -> "AnchoredBook":
+    def fit(self, lob: np.ndarray, seg: np.ndarray, starts: np.ndarray,
+            anchor_mask: np.ndarray | None = None) -> "AnchoredBook":
+        """``anchor_mask`` simulates a lossy feed for the anchors only (values stay clean), so that
+        training windows see anchors as stale as the test windows' anchors."""
         self.vol_scale_ = np.median(lob[:, VOLUME_COLS], axis=0) + 1e-12
-        anchor = last_known_mid(lob, seg, None)[starts]
+        anchor = last_known_mid(lob, seg, anchor_mask)[starts]
         z = self.raw_windows(lob, starts, anchor).reshape(-1, N_LOB)
         self.mean_ = z.mean(0)
         self.std_ = z.std(0) + 1e-8
@@ -87,9 +90,12 @@ class AnchoredBook:
                 self.mean_, dtype=z.dtype, device=z.device)
         return z * self.std_ + self.mean_
 
-    def windows(self, lob, seg, starts, mask=None):
-        """(clean standardised windows, masked windows with NaN, mask) for window ``starts``."""
-        anchor = last_known_mid(lob, seg, mask)[starts]
+    def windows(self, lob, seg, starts, mask=None, anchor_mask=None):
+        """(clean standardised windows, masked windows with NaN, mask) for window ``starts``.
+
+        The anchor comes from the feed with ``mask`` (or ``anchor_mask`` when given) applied.
+        """
+        anchor = last_known_mid(lob, seg, mask if anchor_mask is None else anchor_mask)[starts]
         clean = self.transform(self.raw_windows(lob, starts, anchor))
         if mask is None:
             return clean, clean.copy(), np.zeros(clean.shape, dtype=bool)
@@ -213,26 +219,46 @@ def local_map(model: TemplateDSPN, x: torch.Tensor) -> torch.Tensor:
 def joint_refine(model: TemplateDSPN, x: torch.Tensor, init: torch.Tensor,
                  prior: SpectralPrior | None = None, lam: float = 0.0, steps: int = 150,
                  lr: float = 0.05) -> torch.Tensor:
-    """Phase 2: gradient ascent of log p_DSPN + lam * log p_WEin over the missing entries."""
+    """Phase 2: gradient ascent of log p_DSPN + lam * log p_WEin over the missing entries.
+
+    The objective is separable over windows, so each window keeps its best iterate (the start
+    included): the result never scores below the phase-1 completion.
+    """
     miss = torch.isnan(x)
     base = torch.nan_to_num(x)
     free = init.clone().detach().requires_grad_(True)
     opt = torch.optim.Adam([free], lr=lr)
     none = torch.zeros_like(miss)
-    for p in model.parameters():
-        p.requires_grad_(False)
-    for _ in range(steps):
-        z = torch.where(miss, free, base)
+
+    def objective(z):
         obj = model.log_prob(z, none)
         if prior is not None and lam > 0:
             obj = obj + lam * prior.log_prob(z)
-        loss = -obj.sum()
+        return obj
+
+    for p in model.parameters():
+        p.requires_grad_(False)
+    best_z = torch.where(miss, init, base).detach()
+    with torch.no_grad():
+        best_obj = objective(best_z)
+    for _ in range(steps):
+        z = torch.where(miss, free, base)
+        obj = objective(z)
+        with torch.no_grad():
+            better = obj.detach() > best_obj
+            best_obj = torch.where(better, obj.detach(), best_obj)
+            best_z = torch.where(better[:, None, None], z.detach(), best_z)
         opt.zero_grad(set_to_none=True)
-        loss.backward()
+        (-obj.sum()).backward()
         opt.step()
+    with torch.no_grad():  # score the final iterate too
+        z = torch.where(miss, free, base)
+        obj = objective(z)
+        better = obj > best_obj
+        best_z = torch.where(better[:, None, None], z, best_z)
     for p in model.parameters():
         p.requires_grad_(True)
-    return torch.where(miss, free.detach(), base)
+    return best_z
 
 
 def complete_batched(fn, x: torch.Tensor, batch_size: int, **kw) -> torch.Tensor:

@@ -22,7 +22,9 @@ log-likelihoods are out of sample.
   the product node of the busiest interface node with GetPartition (Algorithms 2-3 of
   Melibari et al., the medium milestone's local search). A proposal is fitted on a buffer
   of recent chunks and accepted only if it beats the incumbent, refitted for the same
-  number of steps, on the most recent chunk (held out of that fit). Edits are tried every
+  number of steps and against the incumbent as it is, on the most recent chunks (held out of
+  that fit), by at least ``margin_se`` paired standard errors. Refits are shrunk towards the
+  long-run running statistics so they do not overfit the buffer. Edits are tried every
   ``edit_every`` chunks and whenever a Page-Hinkley test on the chunk log-likelihood
   raises a drift alarm. Nothing is ever retrained from scratch.
 * **Windowed refit** (reference). Every ``refit_every`` chunks the offline model is refitted
@@ -150,11 +152,13 @@ def m_step(model: TemplateDSPN, st: Stats, prior: float = 1e-2, min_mass: float 
 class OnlineEM:
     """Stochastic EM with a constant step size eta (exponential forgetting)."""
 
-    def __init__(self, model: TemplateDSPN, init_windows: torch.Tensor, eta: float = 0.05,
-                 prior: float = 1e-2):
+    def __init__(self, model: TemplateDSPN, init_stats, eta: float = 0.05, prior: float = 1e-2):
+        """``init_stats``: running statistics to start from (a :class:`Stats`, or windows to compute
+        them on). They should summarise the offline training data, so that the first M-step stays
+        close to the offline model instead of refitting it to a small sample."""
         self.model = copy.deepcopy(model).eval()
         self.eta, self.prior = eta, prior
-        self.stats, _ = e_step(self.model, init_windows)
+        self.stats = init_stats if isinstance(init_stats, Stats) else e_step(self.model, init_stats)[0]
 
     def update(self, windows: torch.Tensor) -> None:
         st, _ = e_step(self.model, windows)
@@ -211,6 +215,47 @@ def resize_states(model: TemplateDSPN, keep: list[int], clone: int | None = None
     return new
 
 
+@torch.no_grad()
+def convert_stats(st: Stats, keep: list[int], clone: int | None = None) -> Stats:
+    """Running statistics re-indexed like :func:`resize_states`: a clone and its parent each
+    take half of the parent's mass (rows and columns of the transition counts are halved)."""
+    idx = list(keep) + ([clone] if clone is not None else [])
+    it = torch.as_tensor(idx, device=st.init.device)
+    out = Stats(st.init[it].clone(), st.trans[it][:, it].clone(), st.mix[it].clone(), st.s0[it].clone(),
+                st.s1[it].clone(), st.s2[it].clone())
+    if clone is not None:
+        both = [idx.index(clone), len(idx) - 1]
+        out.init[both] /= 2
+        out.trans[both, :] /= 2
+        out.trans[:, both] /= 2
+        for a in (out.mix, out.s0, out.s1, out.s2):
+            a[both] /= 2
+    return out
+
+
+@torch.no_grad()
+def anchored_refit(model: TemplateDSPN, windows: torch.Tensor, anchor: Stats, iters: int, prior: float,
+                   rho: float = 0.5, fresh_mix: tuple = ()) -> Stats:
+    """EM on recent windows, shrunk towards long-run statistics: S = (1 - rho) anchor + rho E[S | windows].
+
+    The anchor keeps the refit from overfitting a short buffer. Nodes in ``fresh_mix`` have a new
+    block partition, so their mixture counts are taken from the recent windows alone.
+    Returns the statistics of the last iteration (the model is updated in place).
+    """
+    st = anchor
+    for _ in range(iters):
+        e, _ = e_step(model, windows)
+        a = anchor
+        if fresh_mix:
+            mix = a.mix.clone()
+            for j in fresh_mix:
+                mix[j] = e.mix[j] * a.mix[j].sum() / e.mix[j].sum().clamp_min(1e-12)
+            a = Stats(a.init, a.trans, mix, a.s0, a.s1, a.s2)
+        st = a.blend(e, rho)
+        m_step(model, st, prior)
+    return st
+
+
 def node_flow(stats: Stats) -> torch.Tensor:
     """Share of the circuit flow through each interface node (sums to 1)."""
     occ = stats.trans.sum(0) + stats.init
@@ -264,13 +309,15 @@ class PageHinkley:
 class OnlineStructure(OnlineEM):
     """Online EM plus flow-guided structure edits on the template (see module docstring)."""
 
-    def __init__(self, model: TemplateDSPN, init_windows: torch.Tensor, *, eta: float = 0.05,
+    def __init__(self, model: TemplateDSPN, init_stats, *, eta: float = 0.05,
                  prior: float = 1e-2, k_min: int = 4, k_max: int = 64, edit_every: int = 10,
-                 buffer_chunks: int = 8, refine_iters: int = 3, prune_flow: float = 0.002,
-                 corr: np.ndarray | None = None, ph: dict | None = None, seed: int = 0):
-        super().__init__(model, init_windows, eta, prior)
+                 buffer_chunks: int = 8, holdout_chunks: int = 2, refine_iters: int = 3, rho: float = 0.5,
+                 margin_se: float = 2.0, prune_flow: float = 0.002, corr: np.ndarray | None = None,
+                 ph: dict | None = None, seed: int = 0):
+        super().__init__(model, init_stats, eta, prior)
         self.k_min, self.k_max = k_min, k_max
         self.edit_every, self.buffer_chunks, self.refine_iters = edit_every, buffer_chunks, refine_iters
+        self.holdout_chunks, self.rho, self.margin_se = holdout_chunks, rho, margin_se
         self.prune_flow = prune_flow
         self.corr = corr
         self.rng = np.random.default_rng(seed)
@@ -285,17 +332,19 @@ class OnlineStructure(OnlineEM):
     def update(self, windows: torch.Tensor, alarm: bool = False) -> None:
         """Edit round (if due) on the model as it was before this chunk, then online EM on it.
 
-        The chunk was just scored by the caller, so it is held out of every structure fit
-        and serves as the acceptance test; the EM update follows.
+        The most recent ``holdout_chunks`` chunks (including this one, which the caller has
+        just scored) are held out of every structure fit and decide acceptance.
         """
         self.buffer = (self.buffer + [windows.cpu()])[-self.buffer_chunks:]
         self.n_chunks += 1
-        if len(self.buffer) >= 3 and (alarm or self.n_chunks % self.edit_every == 0):
+        due = alarm or self.n_chunks % self.edit_every == 0
+        if due and len(self.buffer) >= self.holdout_chunks + 2:
             self._edit_round("drift" if alarm else "periodic")
         super().update(windows)
 
     # ------------------------------------------------------------ edit round
-    def _proposals(self, fit_x: torch.Tensor) -> list[tuple[str, TemplateDSPN]]:
+    def _proposals(self, fit_x: torch.Tensor):
+        """(name, candidate model, anchor statistics, nodes with a new partition)."""
         m, k = self.model, self.model.n_states
         flow = node_flow(self.stats).cpu().numpy()
         out = []
@@ -303,46 +352,58 @@ class OnlineStructure(OnlineEM):
             j = int(flow.argmax())
             shift = split_direction(m, fit_x, j)
             out.append((f"split node {j} (flow {flow[j]:.3f})",
-                        resize_states(m, list(range(k)), clone=j, mu_shift=shift)))
+                        resize_states(m, list(range(k)), clone=j, mu_shift=shift),
+                        convert_stats(self.stats, list(range(k)), clone=j), ()))
         low = np.flatnonzero(flow < self.prune_flow)
         if k > self.k_min and len(low):
             j = int(low[flow[low].argmin()])
-            out.append((f"prune node {j} (flow {flow[j]:.4f})",
-                        resize_states(m, [q for q in range(k) if q != j])))
+            keep = [q for q in range(k) if q != j]
+            out.append((f"prune node {j} (flow {flow[j]:.4f})", resize_states(m, keep),
+                        convert_stats(self.stats, keep), ()))
         if self.corr is not None:
             j = int(flow.argmax())
             cand = copy.deepcopy(m)
             proposal = get_partition(cand.blocks(j), self.corr, self.rng)
             apply_partition(cand, j, proposal, self.rng)
-            out.append((f"re-partition node {j} -> {len(proposal)} blocks", cand))
+            out.append((f"re-partition node {j} -> {len(proposal)} blocks", cand, self.stats, (j,)))
         return out
 
     def _edit_round(self, reason: str) -> None:
         t0 = time.time()
         dev = self.model.mu.device
-        fit_x = torch.cat(self.buffer[:-1]).to(dev)
-        hold_x = self.buffer[-1].to(dev)
-        # control: the incumbent refitted exactly like each candidate, so an edit is accepted
+        h = self.holdout_chunks
+        fit_x = torch.cat(self.buffer[:-h]).to(dev)
+        hold_x = torch.cat(self.buffer[-h:]).to(dev)
+        inc_lp = e_step(self.model, hold_x)[1]
+        # control: the incumbent refitted exactly like each candidate, so that an edit is accepted
         # for its structure and not for the extra EM steps it received
-        ctrl = batch_em(copy.deepcopy(self.model), fit_x, self.refine_iters, self.prior)
-        ctrl_ll = float(e_step(ctrl, hold_x)[1].mean())
-        best_name, best_model, best_ll = "keep", None, ctrl_ll
+        ctrl = copy.deepcopy(self.model)
+        anchored_refit(ctrl, fit_x, self.stats, self.refine_iters, self.prior, self.rho)
+        ctrl_lp = e_step(ctrl, hold_x)[1]
+        ref = ctrl_lp if float(ctrl_lp.mean()) >= float(inc_lp.mean()) else inc_lp
+        best = None
         tried = []
-        for name, cand in self._proposals(fit_x):
+        for name, cand, anchor, fresh in self._proposals(fit_x):
             if not _valid_template(cand):
                 tried.append({"edit": name, "valid": False})
                 continue
-            cand = batch_em(cand, fit_x, self.refine_iters, self.prior)
-            ll = float(e_step(cand, hold_x)[1].mean())
-            tried.append({"edit": name, "valid": True, "holdout_ll": ll})
-            if ll > best_ll + 1e-3:
-                best_name, best_model, best_ll = name, cand, ll
-        if best_model is not None:  # adopt the edit; restart its statistics on the buffer
-            self.model = best_model.eval()
-            self.stats, _ = e_step(self.model, fit_x)
-        self.log.append({"chunk": self.n_chunks, "reason": reason, "accepted": best_name,
-                         "k": self.model.n_states, "control_ll": ctrl_ll, "tried": tried,
-                         "seconds": time.time() - t0})
+            st = anchored_refit(cand, fit_x, anchor, self.refine_iters, self.prior, self.rho, fresh)
+            lp = e_step(cand, hold_x)[1]
+            # paired per-window comparison against the better of the control and the incumbent
+            d = (lp - ref).double()
+            se = float(d.std(unbiased=True) / math.sqrt(len(d))) if len(d) > 1 else float("inf")
+            gain = float(d.mean())
+            ok = gain > self.margin_se * se
+            tried.append({"edit": name, "valid": True, "holdout_ll": float(lp.mean()), "gain": gain,
+                          "se": se, "passes": bool(ok)})
+            if ok and (best is None or gain > best[0]):
+                best = (gain, name, cand, st)
+        if best is not None:  # adopt the edit together with its (anchored) statistics
+            self.model, self.stats = best[2].eval(), best[3]
+        self.log.append({"chunk": self.n_chunks, "reason": reason,
+                         "accepted": best[1] if best is not None else "keep", "k": self.model.n_states,
+                         "incumbent_ll": float(inc_lp.mean()), "control_ll": float(ctrl_lp.mean()),
+                         "tried": tried, "seconds": time.time() - t0})
 
 
 class WindowedRefit:
@@ -416,8 +477,15 @@ def chunk_conditions(lob: np.ndarray, seg: np.ndarray, starts: np.ndarray, windo
     return rows, ref
 
 
-def mean_se(v) -> tuple[float, float]:
+def mean_se(v, block: int = 5) -> tuple[float, float]:
+    """Mean and batch-means standard error: the series is cut into consecutive blocks of
+    ``block`` chunks and the se is that of the block means, which allows for the serial
+    correlation of chunk-level gains (online state and market conditions persist)."""
     v = np.asarray(v, dtype=float)
-    if len(v) < 2:
-        return float(v.mean()) if len(v) else float("nan"), float("nan")
-    return float(v.mean()), float(v.std(ddof=1) / math.sqrt(len(v)))
+    if len(v) == 0:
+        return float("nan"), float("nan")
+    nb = len(v) // block
+    if nb < 2:
+        return float(v.mean()), float("nan")
+    means = v[: nb * block].reshape(nb, block).mean(1)
+    return float(v.mean()), float(means.std(ddof=1) / math.sqrt(nb))

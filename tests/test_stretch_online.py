@@ -5,7 +5,7 @@ import torch
 
 from lobpc.models.dspn import TemplateDSPN, check_template_invariance, check_unrolled, template_graph
 from lobpc.online import (OnlineEM, OnlineStructure, PageHinkley, WindowedRefit, batch_em, chunk_conditions,
-                          e_step, node_flow, resize_states, tile_windows)
+                          convert_stats, e_step, mean_se, node_flow, resize_states, tile_windows)
 
 
 def _model(f=4, k=3, c=2, seed=0, spread=2.0):
@@ -162,3 +162,25 @@ def test_tiling_and_conditions():
     rows, ref = chunk_conditions(lob, seg, st, 5, 2)
     assert len(rows) == 3 and {"vol_hi", "spread_hi", "depth_lo"} <= set(ref)
     assert rows[2]["condition"] == "after stock switch"
+
+
+def test_converted_statistics_match_the_split_model():
+    m = _model(seed=7)
+    x = _sample(m, 30, 6, seed=3)
+    st, _ = e_step(m, x)
+    big = resize_states(m, [0, 1, 2], clone=2)
+    st_big, _ = e_step(big, x)
+    conv = convert_stats(st, [0, 1, 2], clone=2)
+    # an exact copy splits every expected count of the parent evenly between the two copies
+    for a, b in zip(conv.astuple(), st_big.astuple()):
+        assert torch.allclose(a, b, atol=1e-4)
+    small = convert_stats(st, [0, 2])
+    assert small.trans.shape == (2, 2) and small.s0.shape[0] == 2
+
+
+def test_batch_means_standard_error():
+    rng = np.random.default_rng(0)
+    v = rng.normal(1.0, 1.0, 100)
+    m, se = mean_se(v, block=5)
+    assert abs(m - v.mean()) < 1e-12 and 0.05 < se < 0.25
+    assert np.isnan(mean_se(v[:7], block=5)[1])
