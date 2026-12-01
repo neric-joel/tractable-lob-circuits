@@ -866,7 +866,7 @@ def write_labels_report(path: Path, runs: list[dict]) -> None:
              "structure-learned DSPN (K = " + ", ".join(str(r["structure"]["k"]) for r in runs) + ") and gets the "
              "same hybrid training (generative weight 1 plus the inverse-frequency weighted label term).", "",
              "## Circuits", "",
-             "| Head | valid circuit | parameters | |C| over T | val Macro-F1 | p50 / p99 tick latency, eager (µs) | "
+             "| Head | valid circuit | parameters | circuit edges over T | val Macro-F1 | p50 / p99 tick latency, eager (µs) | "
              "p50 / p99, torch.compile (µs) |",
              "| :-- | :-- | --: | --: | --: | --: | --: |"]
     for h in heads:
