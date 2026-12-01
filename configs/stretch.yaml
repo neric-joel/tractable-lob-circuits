@@ -1,0 +1,67 @@
+# Stretch milestone (proposal §3.3) on FI-2010 (NoAuction, DecPre; train days 1-7, test days 8-10).
+#   online:     online structure learning vs. intraday regime shifts (prequential)
+#   completion: two-phase joint MAP completion of missing ticks (Dong et al., 2023) with a WEin prior
+#   scaling:    GPU execution engine, eager / CUDA graph / torch.compile, 10-50 levels
+seed: 0
+device: auto
+val_fraction: 0.1
+burst: {mean_length: 10, group: level}   # Gilbert-Elliott bursts that wipe whole price levels
+
+dspn:                      # offline DSPN, Algorithms 1-3 of Melibari et al. (generative only)
+  k_grid: [8, 16, 32]
+  n_comp: 2
+  search_iters: 2
+  std_min: 0.05
+  std_max: 3.0
+  train_windows: 20000
+  val_windows: 3000
+  epochs: 8
+  search_epochs: 2
+  batch_size: 256
+  lr: 0.01
+  patience: 2
+
+online:
+  window: 50               # snapshots per window; windows tile the stream without overlap
+  chunk: 20                # windows per prequential chunk (1,000 snapshots)
+  regimes: [clean, random-30, burst-30]
+  etas: [0.01, 0.05, 0.2]  # online-EM step sizes; the best on the validation stream is used
+  prior: 0.01              # Dirichlet pseudo-count, relative to each row's mass
+  init_windows: 100        # validation windows that seed the running statistics
+  structure: {k_min: 4, k_max: 64, edit_every: 10, buffer_chunks: 8, refine_iters: 3,
+              prune_flow: 0.002, ph: {delta: 0.005, threshold: 0.5, burn_in: 5}}
+  refit: {every: 10, buffer_chunks: 8, iters: 10}
+  after_switch: 3          # chunks after a stock switch counted as "after stock switch"
+  max_chunks: null
+
+completion:
+  window: 65               # 64 mid returns -> 15 STFT frames of 8 with stride 4
+  regimes: [burst-30, burst-50, burst-70, random-50]
+  train_stride: 8
+  max_test_windows: 3000
+  max_val_windows: 600
+  lambdas: [0.0, 0.25, 1.0, 4.0]
+  select_regime: burst-50
+  steps: 150
+  lr: 0.05
+  batch_size: 512
+  stft: {tw: 8, stride: 4, sigma: 0.4}
+  wein: {k: 8, depth: 4, n_reps: 8, epochs: 20, batch_size: 512, step: 0.05, patience: 3,
+         min_var: 1.0e-2, max_var: 25.0}
+
+scaling:
+  levels: [10, 20, 50]     # levels 11-50 are synthetic extensions of the real book
+  dspn_k: 32
+  dspn_window: 100
+  dspn_batch: 1024
+  dspn_elems: 2.0e+8       # cap on B*T*K*C*F leaf values held at once
+  wein_window: 32
+  wein_hop: 8
+  wein_batch: 256
+  wein: {k: 8, depth: 5, n_reps: 8}
+  stream_batch: 4096
+  reps: 20
+  warmup: 5
+  try_compile: true
+  missing_rate: 0.3
+  stft: {tw: 8, stride: 4, sigma: 0.4}
