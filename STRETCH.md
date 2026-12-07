@@ -1,8 +1,9 @@
 # Stretch milestone: online structure learning, joint MAP completion, a GPU engine and label-aware top networks
 
-This branch (`stretch-online-map-gpu`) adds the stretch goals of the project proposal (§3.3) on
-top of the medium milestone (branch `medium-dspn-pwn`, see [`MEDIUM.md`](MEDIUM.md)). It reuses
-the medium milestone's template DSPN, WEin and STFT, and adds four studies on FI-2010
+This file describes the stretch goals of the project proposal (§3.3), built on top of the
+medium milestone (see [`MEDIUM.md`](MEDIUM.md)). They were developed on branch
+`stretch-online-map-gpu` and are now merged into `main`. The stretch milestone reuses the
+medium milestone's template DSPN, WEin and STFT, and adds four studies on FI-2010
 (NoAuction, DecPre; train days 1-7, test days 8-10): the three stretch goals, plus the
 label-aware top network that Check-in 2 named as the remaining work on the DSPN classifier.
 
@@ -246,12 +247,12 @@ Caveats:
   only, never across regimes.
 * The completion metrics are point estimates on masked entries. Prices and the mid are in bps
   from a window anchor; volumes are in log units.
-* Earlier runs on this branch (`runs/*-v1` on Sol) are superseded. They seeded the online
+* Earlier runs of this milestone (`runs/*-v1` on Sol) are superseded. They seeded the online
   statistics from 100 validation windows, accepted structure edits on one chunk, and selected
   lambda on a mixed-unit RMSE.
 * The deep-baseline numbers quoted for the label heads come from the medium milestone's 3-seed
   run ([`results/medium/seeds.md`](results/medium/seeds.md)). It used the same test windows,
   the same seeds and identical masks (same mask seeds and masking code), but the baselines were
-  not re-run on this branch.
+  not re-run for this milestone.
 * Label-head latencies are averaged over seeds with different K in `labels.md`. The per-K
   figures above come from each seed's `labels.json` on Sol.

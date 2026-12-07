@@ -9,16 +9,39 @@ values into the model input. A smooth and decomposable probabilistic circuit (PC
 not need imputation: missing variables are integrated out exactly, in a single pass
 that is linear in the circuit size.
 
-> **Medium milestone (branch `medium-dspn-pwn`):** an unrolled DSPN and a predictive Whittle
-> network, benchmarked against DeepLOB and a GRU under 0-50% dropout. See
-> [`MEDIUM.md`](MEDIUM.md) and [`results/medium/seeds.md`](results/medium/seeds.md).
->
-> **Stretch milestone (branch `stretch-online-map-gpu`, built on the medium branch):** online
-> structure learning of the DSPN under intraday regime shifts, two-phase joint MAP completion of
-> missing ticks with a Whittle spectral prior, and a GPU engine benchmarked on 10-50 level books.
-> See [`STRETCH.md`](STRETCH.md) and [`results/stretch/`](results/stretch/).
+## Milestones
 
-This repository contains the **baseline milestone** of the project:
+All three milestones of the project are on `main`. Each one builds on the previous one and
+has its own write-up and result tables:
+
+| Milestone | What it adds | Write-up | Results |
+| :--- | :--- | :--- | :--- |
+| **Baseline** | a static PC with exact marginalisation, three imputation-based baselines, random and burst masking | this file | [`results/baseline/`](results/baseline/) |
+| **Medium** | an unrolled dynamic SPN (DSPN) and a predictive Whittle network (WEin, spectral GRU, WFLoss, LLRS), benchmarked against DeepLOB and a GRU under 0-50% dropout | [`MEDIUM.md`](MEDIUM.md) | [`results/medium/`](results/medium/) |
+| **Stretch** | online structure learning of the DSPN under intraday regime shifts, two-phase joint MAP completion with a Whittle spectral prior, a GPU engine on 10-50 level books, and label-aware top networks | [`STRETCH.md`](STRETCH.md) | [`results/stretch/`](results/stretch/) |
+
+The medium and stretch milestones were developed on the branches `medium-dspn-pwn` and
+`stretch-online-map-gpu` and then merged into `main`.
+
+Headline outcomes (details and caveats in each write-up):
+
+* **Baseline:** the static PC has the best-calibrated predictive distribution of all models
+  and degrades least under missing ticks (below).
+* **Medium:** DeepLOB and the GRU reach Macro-F1 0.87 on clean data; the DSPN classifier stays
+  at 0.38 in every regime, so the claim of beating the deep baselines is not met. The DSPN's
+  exact conditional means are the best imputation for DeepLOB under burst dropout (0.625 vs.
+  0.586 mean-imputed at 50%). The per-tick DSPN update takes 0.3 ms at p99.
+* **Stretch:** online EM gains +5.5 nats/tick over the static DSPN on clean data (+3.6 to +3.8
+  under 30% dropout); Strudel-style structure edits almost never pass a fair test. Two-phase
+  MAP completion with the Whittle prior gives the lowest mid-price RMSE at every burst rate
+  (2.68 vs. 3.64 bps for linear interpolation at 50%), while linear interpolation stays better
+  for deeper levels and volumes. The compiled DSPN reads 4.6 GB/s on 50-level books; the WEin
+  reaches 1.3 GB/s. A label-aware path head raises the DSPN's clean Macro-F1 from 0.38 to
+  0.47, at some cost in calibration.
+
+## Baseline milestone
+
+The rest of this file describes the **baseline milestone**:
 
 * a static, smooth, decomposable PC with Gaussian leaves, built with
   [cirkit](https://github.com/april-tools/cirkit), over the 10-level FI-2010 book and
@@ -82,7 +105,7 @@ Findings:
   model beats the unconditional median in any regime: about three quarters of one-step
   returns are zero, and the PC's median forecasts are close to, but slightly worse
   than, that constant. The PC's MAE shrinking toward 1.168 as inputs disappear reflects
-  that, not better accuracy. Temporal circuits, the next milestone, target this gap.
+  that, not better accuracy. The temporal circuits of the medium milestone target this gap.
 * **Speed.** The PC answers marginal and predictive queries in about 7 µs per snapshot
   (batched, A100).
 
@@ -247,20 +270,36 @@ integration.
 ## Repository layout
 
 ```
-configs/baseline.yaml      experiment configuration (the reported run)
-slurm/baseline.sbatch      batch script for a GPU node
+configs/
+  baseline.yaml            baseline run
+  medium.yaml              medium run; medium_inject.yaml adds 1% bad ticks (WFLoss study)
+  stretch.yaml             stretch studies
+slurm/                     baseline / medium / stretch batch scripts for a GPU node
 src/lobpc/
   data.py                  FI-2010 loading, 10-level reduction, features, targets, windows
   download.py              fetches the four FI-2010 files used here
   masking.py               random / burst masks, mean and forward-fill imputation
   metrics.py               MAE, REC / MREC AUC, interval log-probabilities, mixture quantiles
-  models/pc.py             static PC and its exact queries
-  models/gnb.py            Gaussian naive Bayes regressor
-  models/neural.py         GRU regressor and GRU-GBN
-  experiment.py            end-to-end training and evaluation
-  report.py                CSV / JSON / Markdown result tables
-tests/                     unit, exactness and end-to-end smoke tests
-results/baseline/          result tables and run summary of the reported run
+  models/pc.py             static PC and its exact queries                    (baseline)
+  models/gnb.py            Gaussian naive Bayes regressor                     (baseline)
+  models/neural.py         GRU regressor and GRU-GBN                          (baseline)
+  experiment.py            baseline training and evaluation
+  report.py, aggregate.py  baseline result tables and multi-seed aggregation
+  models/dspn.py           unrolled template DSPN, structure learning         (medium)
+  models/wein.py           Whittle einsum network with Cholesky leaves        (medium)
+  models/deep.py           DeepLOB, GRU classifier, spectral GRU (SRNN)       (medium)
+  stft.py, pwn.py          STFT / iSTFT, WFLoss, LLRS                         (medium)
+  latency.py               per-tick update latency                            (medium)
+  medium.py                medium runner; medium_report.py, medium_aggregate.py
+  online.py                online EM, structure edits, drift detection        (stretch)
+  completion.py            two-phase joint MAP completion                     (stretch)
+  engine.py                eager / CUDA graph / torch.compile benchmarks      (stretch)
+  label_heads.py           label-aware top networks                           (stretch)
+  stretch.py               stretch runner
+tests/                     unit, exactness and end-to-end smoke tests (90)
+results/baseline/          baseline result tables and run summary
+results/medium/            medium three-seed tables and WFLoss study
+results/stretch/           online, completion, scaling and label-head tables
 ```
 
 ## Usage
@@ -268,9 +307,12 @@ results/baseline/          result tables and run summary of the reported run
 ```bash
 pip install -e ".[dev]"
 python -m lobpc.download --out data/raw        # ~0.95 GB
-python -m pytest                               # unit + exactness tests
+python -m pytest                               # 90 unit, exactness and smoke tests
 python -m lobpc.experiment --config configs/baseline.yaml --data-dir data/raw --out runs/baseline
 ```
+
+The medium and stretch runs are described in [`MEDIUM.md`](MEDIUM.md#usage) and
+[`STRETCH.md`](STRETCH.md#usage).
 
 Config entries can be overridden from the command line, e.g.
 `--set pc.num_units=32 rnn.epochs=10`.
@@ -285,16 +327,10 @@ Each run writes `train.log`, `results.md`, `results.csv`, `results.json`,
 `summary.json` and model checkpoints to its output directory. The reported run took
 about 8 minutes on one A100.
 
-## Roadmap
-
-* **Medium:** an unrolled dynamic sum-product network with a predictive Whittle network
-  on STFT coefficients, trained with the Whittle forecasting loss, with log-likelihood
-  ratio scores for uncertainty, under 0-50% missingness.
-* **Stretch:** online structure learning, joint MAP sequence completion under burst
-  dropout, and GPU-compiled Whittle einsum networks for full 50-level books.
-
 ## References
 
+* Cappé, Moulines. *Online Expectation-Maximization Algorithm for Latent Data Models*, JRSS B, 2009.
+* Dang, Vergari, Van den Broeck. *Strudel: Learning Structured-Decomposable Probabilistic Circuits*, PGM 2020.
 * Choi, Vergari, Van den Broeck. *Probabilistic Circuits: A Unifying Framework for Tractable Probabilistic Models*, 2020.
 * Khosravi et al. *On Tractable Computation of Expected Predictions*, NeurIPS 2019.
 * Khosravi et al. *Handling Missing Data in Decision Trees: A Probabilistic Approach*, 2020.

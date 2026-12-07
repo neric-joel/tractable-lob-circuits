@@ -1,8 +1,9 @@
 # Medium milestone: unrolled DSPN + predictive Whittle network on FI-2010
 
-This branch (`medium-dspn-pwn`) adds the medium milestone of the project to the baseline
-repository. It follows the step-by-step guide in `Medium Milestone.pdf` and the reference
-PWN implementation (ml-research/PWN, Yu et al., UAI 2022). Two tractable models are built,
+This file describes the medium milestone of the project, built on the baseline repository.
+It was developed on branch `medium-dspn-pwn` and is now merged into `main`. It follows the
+step-by-step guide in `Medium Milestone.pdf` (course material, not in the repository) and the
+reference PWN implementation (ml-research/PWN, Yu et al., UAI 2022). Two tractable models are built,
 connected and benchmarked against DeepLOB and a discriminative GRU under 0-50% random and
 burst dropout:
 
@@ -48,7 +49,7 @@ with the DSPN's exact conditional mean (Option A).
 
 ```bash
 pip install -e .[dev]
-python -m pytest -q                                    # 59 tests
+python -m pytest -q                                    # 59 tests at this milestone; 90 on main
 python -m lobpc.medium --config configs/medium.yaml --data-dir data/raw --out runs/medium
 python -m lobpc.medium_aggregate runs/seed0 runs/seed1 runs/seed2 --out results/medium
 ```
@@ -102,6 +103,6 @@ What the numbers say:
   margins were 0.01-0.05 nats/tick. Merging two features into a naive-Bayes block barely
   matters next to the number of interface nodes.
 
-Earlier runs on this branch (job 1843816, and the `v2`/`v3` runs) found two problems that
+Earlier runs of this milestone (job 1843816, and the `v2`/`v3` runs) found two problems that
 the final configuration fixes: local-search moves were accepted for the extra training
 they got, and a learning rate shared with the final fit left the K search undertrained.
